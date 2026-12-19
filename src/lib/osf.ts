@@ -21,7 +21,7 @@ import {
   jsonContainerDepth,
   lintOsfSemantics,
   MAX_JSON_DEPTH,
-  utf8BomFinding,
+  stripLeadingUtf8Bom,
   type RawFinding,
 } from "./osf-semantics";
 import { sha256Hex } from "./sha256";
@@ -767,13 +767,8 @@ function finishStudy(study: Study, origin: StudyOrigin): void {
  * Remote and local inputs are schema-checked and never normalised as legacy studies.
  * State must be committed only when `ok` is true.
  */
-export async function loadStudy(text: string, origin: StudyOrigin, options: LoadStudyOptions = {}): Promise<LoadStudyResult> {
-  const bom = utf8BomFinding(text);
-  if (bom) {
-    return failed(bom.message, [issueAt(text, bom.pointer, bom.message, bom.expected, { code: bom.code, severity: bom.severity })]);
-  }
-
-  if (byteLength(text) > MAX_STUDY_BYTES) {
+export async function loadStudy(rawText: string, origin: StudyOrigin, options: LoadStudyOptions = {}): Promise<LoadStudyResult> {
+  if (byteLength(rawText) > MAX_STUDY_BYTES) {
     return failed("This study exceeds the 5 MB safety limit.", [
       {
         pointer: "/",
@@ -784,6 +779,7 @@ export async function loadStudy(text: string, origin: StudyOrigin, options: Load
       },
     ]);
   }
+  const text = stripLeadingUtf8Bom(rawText);
 
   if (jsonContainerDepth(text) > MAX_JSON_DEPTH) {
     const message = `This OSF document nests deeper than ${MAX_JSON_DEPTH} levels.`;

@@ -123,12 +123,18 @@ test("non-portable integers are rejected and portable edges are kept", async () 
   }
 });
 
-test("a UTF-8 BOM is rejected and duplicate object keys are rejected", async () => {
-  const bom = await loadStudy(`\uFEFF${JSON.stringify(document())}`, "local");
-  expect(bom.ok).toBe(false);
-  if (!bom.ok) expect(bom.banner).toMatch(/UTF-8 BOM/);
+test("one leading UTF-8 BOM is ignored and duplicate object keys are rejected", async () => {
+  const body = JSON.stringify(document());
+  const plain = await loadStudy(body, "local");
+  const bom = await loadStudy(`\uFEFF${body}`, "local");
+  expect(plain.ok).toBe(true);
+  expect(bom.ok).toBe(true);
+  if (plain.ok && bom.ok) {
+    expect(bom.study.title).toBe(plain.study.title);
+    expect(bom.study.integrity).toBe(plain.study.integrity);
+  }
 
-  const text = JSON.stringify(document()).replace('"id":"round4-fixture"', '"id":"round4-fixture","id":"other"');
+  const text = body.replace('"id":"round4-fixture"', '"id":"round4-fixture","id":"other"');
   const duplicate = await loadStudy(text, "local");
   expect(duplicate.ok).toBe(false);
   if (!duplicate.ok) {

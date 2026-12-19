@@ -242,16 +242,9 @@ function collectionIds(data: Record<string, unknown>, key: (typeof COLLECTIONS)[
   return ids;
 }
 
-/** scripture-verify rejects a leading UTF-8 BOM instead of stripping it. */
-export function utf8BomFinding(text: string): RawFinding | null {
-  if (text.charCodeAt(0) !== 0xfeff) return null;
-  return {
-    pointer: "/",
-    code: "SV601",
-    severity: "error",
-    expected: "utf-8",
-    message: "Unexpected UTF-8 BOM (decode using utf-8-sig).",
-  };
+/** Drop one leading U+FEFF so a Windows UTF-8 BOM parses like a Unix file. */
+export function stripLeadingUtf8Bom(text: string): string {
+  return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
 }
 
 /** JSON.parse keeps the last duplicate key. OSF rejects the document instead. */

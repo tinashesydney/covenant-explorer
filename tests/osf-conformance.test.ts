@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { contentHashStatus, loadStudy } from "../src/lib/osf";
 
-const pin = "d472845f9f35c1a99771a8d3ea72c4679209e70b";
+const pin = "5ed8f6b9b89308a1b41acdc220c3bfb660df7ec5";
 const root = process.env.SCRIPTURE_VERIFY_ROOT ?? "/tmp/scripture-verify";
 
 function ensureKit(): void {
@@ -62,4 +62,11 @@ test("the explorer loader agrees with the scripture-verify OSF conformance kit",
       }
     }
   }
+
+  const minimal = readFileSync(`${root}/osf/v1/conformance/valid/minimal.json`, "utf8");
+  const plain = await loadStudy(minimal, "local");
+  const withBom = await loadStudy(`\uFEFF${minimal}`, "local");
+  expect(plain.ok).toBe(true);
+  expect(withBom.ok).toBe(plain.ok);
+  if (plain.ok && withBom.ok) expect(withBom.study.contentHash).toBe(plain.study.contentHash);
 });

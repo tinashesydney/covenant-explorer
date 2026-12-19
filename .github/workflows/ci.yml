@@ -21,7 +21,7 @@ jobs:
       - run: npm run validate-data
       - name: Validate bundled studies with scripture-verify
         run: |
-          python3 -m pip install --user "scripture-verify @ git+https://github.com/tinashesydney/scripture-verify.git@d472845f9f35c1a99771a8d3ea72c4679209e70b"
+          python3 -m pip install --user "scripture-verify @ git+https://github.com/tinashesydney/scripture-verify.git@5ed8f6b9b89308a1b41acdc220c3bfb660df7ec5"
           export PATH="$HOME/.local/bin:$PATH"
           scripture-verify osf validate data/studies/*.json --verify-hash
       - run: npm test
