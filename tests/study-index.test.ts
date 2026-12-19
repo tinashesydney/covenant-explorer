@@ -88,4 +88,6 @@ test("one thousand passages select in under 16 ms and a repeated selection does 
   expect(searchCount()).toBe(1);
   selectStudy(index, { ...current, query: "ordinary" });
   expect(searchCount()).toBe(1);
+  selectStudy(index, { ...current, query: "ordinary", layer: "words" });
+  expect(searchCount()).toBe(1);
 });

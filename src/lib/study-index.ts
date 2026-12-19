@@ -3,10 +3,11 @@ import {
   emphasisedLocationIds,
   ensurePassage,
   linkedBridges,
-  normalise,
   passagePool,
+  passageSearchCount,
   rememberPassageSearch,
   rememberSearchText,
+  resetPassageSearches,
   searchText,
   visibleParallels,
   visibleVoices,
@@ -31,14 +32,12 @@ export interface StudyIndex {
   cache: StudySelection | null;
 }
 
-let searches = 0;
-
 export function resetSearchCount(): void {
-  searches = 0;
+  resetPassageSearches();
 }
 
 export function searchCount(): number {
-  return searches;
+  return passageSearchCount();
 }
 
 function selectionKey(state: ExplorerState): string {
@@ -74,21 +73,20 @@ export function buildStudyIndex(study: Study): StudyIndex {
 export function selectStudy(index: StudyIndex, state: ExplorerState): StudySelection {
   const key = selectionKey(state);
   if (index.cache && index.cacheKey === key) return index.cache;
-  const needle = normalise(state.query).trim();
-  if (needle) searches += 1;
   const study = index.study;
   const passages = passagePool(study, state);
-  const bridges = linkedBridges(study, state);
-  const ensured = ensurePassage(study, state);
+  const poolIds = new Set(passages.map((passage) => passage.id));
+  const bridges = linkedBridges(study, state, poolIds);
+  const ensured = ensurePassage(study, state, passages);
   const selection: StudySelection = {
     passages,
     passageId: ensured.passageId,
     topicId: ensured.topicId,
     bridges: bridges.direct,
     contextualBridges: bridges.contextual,
-    voices: visibleVoices(study, state),
-    parallels: visibleParallels(study, state),
-    emphasis: emphasisedLocationIds(study, state),
+    voices: visibleVoices(study, state, poolIds),
+    parallels: visibleParallels(study, state, poolIds),
+    emphasis: emphasisedLocationIds(study, state, poolIds),
   };
   index.cacheKey = key;
   index.cache = selection;

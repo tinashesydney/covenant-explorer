@@ -13,7 +13,17 @@ import type {
 } from "../types";
 import { indexToLineColumn, locatePointer, locatePointers } from "./json-location";
 import type { SchemaFailure } from "./osf-validate";
+import { MAX_STUDY_BYTES, StudySizeError } from "./osf-limits";
+import {
+  integerFindings,
+  jsonContainerDepth,
+  lintOsfSemantics,
+  MAX_JSON_DEPTH,
+  type RawFinding,
+} from "./osf-semantics";
 import { sha256Hex } from "./sha256";
+
+export { MAX_JSON_DEPTH, MAX_STUDY_BYTES, StudySizeError };
 
 export const RELATIONSHIP_LABELS: Record<RelationshipType, string> = {
   lexical_root: "Lexical root",
@@ -27,7 +37,6 @@ export const RELATIONSHIP_LABELS: Record<RelationshipType, string> = {
 const VALID_RELATIONSHIPS = new Set<string>(Object.keys(RELATIONSHIP_LABELS));
 const VALID_ROLES = new Set<string>(["hebrew", "septuagint", "new-testament", "aramaic"]);
 const HASH_PATTERN = /^sha256:[0-9a-f]{64}$/;
-export const MAX_STUDY_BYTES = 5_000_000;
 export const VALIDATION_ROW_CAP = 50;
 export const STUDY_FETCH_TIMEOUT_MS = 15_000;
 
@@ -49,10 +58,13 @@ export interface StudyIssue {
   line: number | null;
   column: number | null;
   expected: string | null;
+  code?: string;
+  severity?: "error" | "warning";
+  snippet?: string;
 }
 
 export type LoadStudyResult =
-  | { ok: true; study: Study }
+  | { ok: true; study: Study; warnings: StudyIssue[] }
   | { ok: false; banner: string; totalIssues: number; issues: StudyIssue[] };
 
 function failed(banner: string, issues: StudyIssue[], totalIssues = issues.length): LoadStudyResult {
@@ -62,6 +74,8 @@ function failed(banner: string, issues: StudyIssue[], totalIssues = issues.lengt
 export interface LoadStudyOptions {
   sourceUrl?: string;
   pin?: string | null;
+  /** The bytes live in `#osf-gz=`, so a verified study can be shared again. */
+  embedded?: boolean;
 }
 
 function asRelationship(raw: unknown): RelationshipType {
@@ -106,9 +120,8 @@ function serializeNumber(value: number): string {
   if (!Number.isFinite(value)) {
     throw new TypeError("JSON canonicalization rejects non-finite numbers.");
   }
-  if (Number.isInteger(value) && !Number.isSafeInteger(value)) {
-    throw new TypeError("JSON canonicalization rejects unsafe integers.");
-  }
+  // Integer tokens outside ±(2^53-1) are rejected from the OSF text before this runs.
+  // Exponents such as 1e+16 stay finite JSON numbers and use ECMAScript formatting.
   return JSON.stringify(value === 0 ? 0 : value);
 }
 
@@ -151,6 +164,32 @@ export function canonicalContentHash(study: Record<string, unknown>): string {
     Object.entries(study).filter(([key]) => key !== "content_hash" && key !== "evidence"),
   );
   return `sha256:${sha256Hex(canonicalize(canonical))}`;
+}
+
+export function integrityIssue(study: Study): StudyIssue | null {
+  if (study.integrity !== "unverified") return null;
+  if (study.contentHash) {
+    return {
+      pointer: "/content_hash",
+      code: "SV602",
+      severity: "error",
+      message: "OSF content_hash does not match the canonical study.",
+      line: null,
+      column: null,
+      expected: study.contentHash,
+      snippet: study.contentHash,
+    };
+  }
+  return {
+    pointer: "/content_hash",
+    code: "SV602",
+    severity: "error",
+    message: "OSF content_hash is missing.",
+    line: null,
+    column: null,
+    expected: null,
+    snippet: "",
+  };
 }
 
 export function integrityOf(study: Record<string, unknown>): IntegrityStatus {
@@ -208,7 +247,21 @@ function formatSchemaMessage(data: unknown, error: SchemaFailure): string {
   return `Malformed OSF payload at ${where}: ${error.message || "invalid"}.`;
 }
 
-function issueAt(text: string, pointer: string, message: string, expected: string | null = null): StudyIssue {
+function snippetAt(text: string, line: number | null, column: number | null = null): string {
+  if (!line) return "";
+  const source = text.split("\n")[line - 1] ?? "";
+  if (!column) return source.trim().slice(0, 240);
+  const at = Math.max(0, column - 1);
+  return source.slice(Math.max(0, at - 48), at + 96).trim().slice(0, 240);
+}
+
+function issueAt(
+  text: string,
+  pointer: string,
+  message: string,
+  expected: string | null = null,
+  extra: Pick<StudyIssue, "code" | "severity"> = {},
+): StudyIssue {
   const located = locatePointer(text, pointer);
   return {
     pointer: pointer || "/",
@@ -216,7 +269,28 @@ function issueAt(text: string, pointer: string, message: string, expected: strin
     line: located?.line ?? null,
     column: located?.column ?? null,
     expected,
+    snippet: snippetAt(text, located?.line ?? null, located?.column ?? null),
+    ...extra,
   };
+}
+
+export class OsfSemanticError extends Error {
+  readonly issues: RawFinding[];
+
+  constructor(issues: RawFinding[]) {
+    super(issues[0]?.message ?? "OSF semantic validation failed.");
+    this.name = "OsfSemanticError";
+    this.issues = issues;
+  }
+}
+
+function locatedFindings(text: string, findings: RawFinding[]): StudyIssue[] {
+  return findings.map((finding) =>
+    issueAt(text, finding.pointer, finding.message, finding.expected, {
+      code: finding.code,
+      severity: finding.severity,
+    }),
+  );
 }
 
 function parseFailure(text: string, error: unknown): StudyIssue {
@@ -269,6 +343,8 @@ export function parseStudyPayload(raw: unknown): Study {
     if ("content_hash" in obj && (typeof obj.content_hash !== "string" || !HASH_PATTERN.test(obj.content_hash))) {
       throw new Error("Malformed content_hash. Expected sha256: followed by 64 lowercase hex characters.");
     }
+    const semantic = lintOsfSemantics(obj);
+    if (semantic.errors.length) throw new OsfSemanticError(semantic.errors);
     const study = normalizeOsf(obj);
     study.integrity = integrityOf(obj);
     return study;
@@ -536,6 +612,13 @@ export async function loadStudy(text: string, origin: StudyOrigin, options: Load
     ]);
   }
 
+  if (jsonContainerDepth(text) > MAX_JSON_DEPTH) {
+    const message = `This OSF document nests deeper than ${MAX_JSON_DEPTH} levels.`;
+    return failed(message, [
+      issueAt(text, "/", message, String(MAX_JSON_DEPTH), { code: "SV605", severity: "error" }),
+    ]);
+  }
+
   let data: unknown;
   try {
     data = JSON.parse(text);
@@ -543,6 +626,10 @@ export async function loadStudy(text: string, origin: StudyOrigin, options: Load
     const failure = parseFailure(text, error);
     return failed(failure.message, [failure]);
   }
+
+  const portable = integerFindings(text);
+  const semantic = lintOsfSemantics(data);
+  const semanticFatal = locatedFindings(text, [...portable, ...semantic.errors]);
 
   if (origin !== "builtin") {
     const record = data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>) : null;
@@ -555,17 +642,30 @@ export async function loadStudy(text: string, origin: StudyOrigin, options: Load
     }
     if (schema.totalIssues || !isOsfV1(data)) {
       const banner = "This OSF file failed validation.";
-      const issues = schema.issues.length
+      const base = schema.issues.length
         ? schema.issues
         : [issueAt(text, "/passages", "Malformed OSF payload: passages must be an array.", "array")];
-      return failed(banner, issues, schema.totalIssues || issues.length);
+      const issues = [...base, ...semanticFatal].slice(0, VALIDATION_ROW_CAP);
+      return failed(banner, issues, (schema.totalIssues || base.length) + semanticFatal.length);
     }
+  }
+
+  if (semanticFatal.length) {
+    return failed(
+      "This OSF file failed validation.",
+      semanticFatal.slice(0, VALIDATION_ROW_CAP),
+      semanticFatal.length,
+    );
   }
 
   let study: Study;
   try {
     study = parseStudyPayload(data);
   } catch (error) {
+    if (error instanceof OsfSemanticError) {
+      const issues = locatedFindings(text, error.issues);
+      return failed("This OSF file failed validation.", issues.slice(0, VALIDATION_ROW_CAP), issues.length);
+    }
     const message = error instanceof Error ? error.message : "The study could not be normalised.";
     return failed(message, [issueAt(text, "/", message)]);
   }
@@ -593,8 +693,9 @@ export async function loadStudy(text: string, origin: StudyOrigin, options: Load
   }
 
   finishStudy(study, origin);
+  if (options.embedded) study.embedded = true;
   rememberStudySource(study.id, text);
-  return { ok: true, study };
+  return { ok: true, study, warnings: locatedFindings(text, semantic.warnings) };
 }
 
 async function schemaIssues(text: string, data: unknown): Promise<{ totalIssues: number; issues: StudyIssue[] }> {
@@ -612,6 +713,9 @@ async function schemaIssues(text: string, data: unknown): Promise<{ totalIssues:
       line: located?.line ?? null,
       column: located?.column ?? null,
       expected: expectedFrom(error.params),
+      code: "SV601",
+      severity: "error" as const,
+      snippet: snippetAt(text, located?.line ?? null, located?.column ?? null),
     };
   });
   return { totalIssues: errors.length, issues };
@@ -766,12 +870,6 @@ export function validateStudyUrl(rawUrl: string): URL {
   return parsed;
 }
 
-export class StudySizeError extends Error {
-  constructor() {
-    super("This study exceeds the 5 MB safety limit.");
-    this.name = "StudySizeError";
-  }
-}
 
 function abortError(): Error {
   const error = new Error("The operation was aborted.");

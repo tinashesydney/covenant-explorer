@@ -531,7 +531,7 @@ a { color: var(--gold-ink); }
     align-items: stretch;
     flex: 1 1 auto;
     height: 100%;
-    min-height: 0;
+    min-height: 24rem;
     overflow: hidden;
     padding-top: 10px;
     padding-bottom: 10px;
@@ -870,6 +870,21 @@ a { color: var(--gold-ink); }
 .validation-head h2 {
   margin: 0;
   font-size: 1.15rem;
+}
+.validation-command {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+}
+.validation-command code { overflow-wrap: anywhere; }
+.validation-command button {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 999px;
+  min-height: 44px;
+  padding: 0 14px;
 }
 .validation-scroll { overflow-x: auto; }
 .validation-panel table {

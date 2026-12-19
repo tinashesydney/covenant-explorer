@@ -117,7 +117,7 @@ export function Header({
           <input
             ref={fileInputRef}
             type="file"
-            accept=".json,.osf.json,application/json"
+            accept=".json,.osf.json,.gz,application/json,application/gzip"
             className="file-input"
             onChange={(event) => {
               const file = event.target.files?.[0];

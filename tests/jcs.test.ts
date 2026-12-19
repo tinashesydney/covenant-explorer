@@ -69,11 +69,11 @@ test("RFC 8785 vectors match hardcoded canonical JSON and SHA-256 digests", () =
   }
 });
 
-test("RFC 8785 rejects non-finite numbers, unsafe integers, and lone surrogates", () => {
+test("RFC 8785 rejects non-finite numbers and lone surrogates, and formats exponent numbers", () => {
   expect(() => canonicalize(Number.NaN)).toThrow(/non-finite/);
   expect(() => canonicalize({ n: Number.POSITIVE_INFINITY })).toThrow(/non-finite/);
-  expect(() => canonicalize(1e16)).toThrow(/unsafe integer/);
-  expect(() => canonicalize(Number.MAX_SAFE_INTEGER + 1)).toThrow(/unsafe integer/);
+  expect(canonicalize(1e16)).toBe(JSON.stringify(1e16));
+  expect(canonicalize(1e-7)).toBe("1e-7");
   expect(() => canonicalize("\uD800")).toThrow(/lone surrogate/);
   expect(() => canonicalize({ "\uDFFF": 1 })).toThrow(/lone surrogate/);
 });

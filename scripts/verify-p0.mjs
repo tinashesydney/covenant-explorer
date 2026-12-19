@@ -89,26 +89,58 @@ async function expectWorkspaceFloor(page, width, height) {
     const workspace = document.querySelector(".workspace");
     const shell = document.querySelector(".app-shell");
     const rect = workspace.getBoundingClientRect();
+    const style = getComputedStyle(workspace);
     const shellStyle = getComputedStyle(shell);
     return {
       height: rect.height,
+      min: parseFloat(style.minHeight),
       overflowY: shellStyle.overflowY,
     };
   });
-  expect(metrics.height >= 300, `${width}×${height}: .workspace height ${metrics.height}px is below 300`);
+  expect(metrics.min >= 384, `${width}×${height}: .workspace min-height ${metrics.min}px is below the 24rem (384px) floor`);
+  expect(metrics.height >= 384, `${width}×${height}: .workspace height ${metrics.height}px is below the 24rem (384px) floor`);
   expect(metrics.overflowY === "visible", `${width}×${height}: .app-shell overflow-y is ${metrics.overflowY}`);
 
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   const reachable = await page.evaluate(() => {
     const rect = document.querySelector(".workspace").getBoundingClientRect();
-    return rect.height >= 300 && rect.bottom <= window.innerHeight + 2;
+    return rect.height >= 384 && rect.bottom <= window.innerHeight + 2;
   });
   expect(reachable, `${width}×${height}: .workspace is clipped and cannot be scrolled into view`);
+}
+
+async function compactTabs(page, width, height) {
+  await page.setViewportSize({ width, height });
+  const scripture = page.getByRole("tab", { name: /Scripture/ });
+  await scripture.waitFor();
+  expect((await scripture.getAttribute("aria-controls")) === "panel-scripture", `${width}px scripture tab is missing aria-controls`);
+  expect((await page.locator("#panel-scripture").getAttribute("role")) === "tabpanel", `${width}px scripture panel is not a tabpanel`);
+  expect(
+    (await page.locator("#panel-scripture").getAttribute("aria-labelledby")) === "layer-tab-scripture",
+    `${width}px tabpanel is not labelled by its tab`,
+  );
+  await scripture.focus();
+  await page.keyboard.press("ArrowRight");
+  const words = page.getByRole("tab", { name: /Words/ });
+  expect((await words.getAttribute("aria-selected")) === "true", `${width}px ArrowRight did not select Words`);
+  expect(await page.evaluate(() => document.activeElement?.id === "layer-tab-words"), `${width}px ArrowRight did not move focus`);
+  expect(await page.locator("#panel-scripture").isHidden(), `${width}px scripture panel stayed exposed`);
+  expect(await page.locator("#panel-words").isVisible(), `${width}px words panel did not open`);
+  await page.keyboard.press("End");
+  expect((await page.getByRole("tab", { name: /Map/ }).getAttribute("aria-selected")) === "true", `${width}px End did not select Map`);
+  await page.keyboard.press("Home");
+  expect((await scripture.getAttribute("aria-selected")) === "true", `${width}px Home did not select Scripture`);
+  const hiddenPanels = await page.locator(".panel[hidden]").count();
+  expect(hiddenPanels === 4, `${width}px expected 4 hidden panels, found ${hiddenPanels}`);
 }
 
 async function main() {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const geojson = [];
+  page.on("request", (request) => {
+    if (request.url().includes(".geojson")) geojson.push(request.url());
+  });
   page.on("pageerror", (error) => errors.push(`pageerror: ${error.message}`));
   page.on("console", (message) => {
     if (message.type() === "error") errors.push(`console: ${message.text()}`);
@@ -125,8 +157,38 @@ async function main() {
   await expectJohnUnderUnassigned(page, "topic-less study");
   expect((await page.locator(".subtitle").innerText()).includes("One passage and an empty topic list"), "topic-less study did not load");
 
+  await expectWorkspaceFloor(page, 1100, 800);
   await expectWorkspaceFloor(page, 1280, 800);
-  await expectWorkspaceFloor(page, 1280, 600);
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  expect(await page.getByRole("tablist").count() === 0, "Desktop still exposes the compact tablist");
+  expect((await page.locator("#panel-scripture").getAttribute("role")) === "region", "Desktop scripture pane is not a region");
+  expect(await page.locator("#panel-words").isVisible(), "Desktop hid the words region");
+
+  const exportButton = page.getByRole("button", { name: "Export & Cite" });
+  await exportButton.click();
+  const copyLink = page.getByRole("button", { name: "Copy link to this view" });
+  await copyLink.waitFor();
+  const shareDisabled = await copyLink.isDisabled();
+  if (shareDisabled) {
+    const note = await page.locator(".export-local-note").innerText();
+    expect(note.length > 0, "A disabled share control does not explain why");
+  }
+  const live = page.locator(".export-notice");
+  expect((await live.getAttribute("aria-live")) === "polite", "Share status is missing aria-live=polite");
+  await page.keyboard.press("Escape");
+  const focused = await page.evaluate(() => document.activeElement?.textContent?.trim() ?? "");
+  expect(focused === "Export & Cite", `Escape left focus on ${JSON.stringify(focused)}`);
+
+  geojson.length = 0;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(base, { waitUntil: "domcontentloaded" });
+  await page.locator("#reading").waitFor();
+  await page.waitForTimeout(400);
+  expect(geojson.length === 0, `Mobile initial load requested geojson: ${geojson.join(" ")}`);
+
+  await compactTabs(page, 375, 812);
+  await compactTabs(page, 1099, 800);
 
   await browser.close();
   if (errors.length) {

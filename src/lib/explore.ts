@@ -21,6 +21,35 @@ export function allPassages(study: Study): Passage[] {
   return study.topics.flatMap((topic) => topic.passages);
 }
 
+const passagesByTopic = new WeakMap<Study, Map<string, Passage[]>>();
+
+/** Group every passage by topic in one pass and reuse the groups. */
+function groupedPassages(study: Study): Map<string, Passage[]> {
+  const known = passagesByTopic.get(study);
+  if (known) return known;
+  const grouped = new Map<string, Passage[]>();
+  for (const passage of allPassages(study)) {
+    const list = grouped.get(passage.topicId);
+    if (list) list.push(passage);
+    else grouped.set(passage.topicId, [passage]);
+  }
+  passagesByTopic.set(study, grouped);
+  return grouped;
+}
+
+let passageSearches = 0;
+
+/** Counts passage-pool searches. A repeated query, including a layer change, does not count again. */
+export function resetPassageSearches(): void {
+  passageSearches = 0;
+}
+
+export function passageSearchCount(): number {
+  return passageSearches;
+}
+
+const passageHits = new WeakMap<Study, Map<string, Set<string>>>();
+
 const HEBREW_POINTS = /[\u0591-\u05C7\u05F3\u05F4]/g;
 
 export function normalise(value: string): string {
@@ -96,9 +125,17 @@ export function passageById(study: Study, id: string | null): Passage | undefine
 }
 
 export function searchPassageIds(study: Study, query: string): Set<string> {
-  const ids = new Set<string>();
   const needle = normalise(query).trim();
-  if (!needle) return ids;
+  if (!needle) return new Set();
+  let cache = passageHits.get(study);
+  if (!cache) {
+    cache = new Map();
+    passageHits.set(study, cache);
+  }
+  const known = cache.get(needle);
+  if (known) return known;
+  passageSearches += 1;
+  const ids = new Set<string>();
   for (const passage of allPassages(study)) {
     const prepared = preparedPassageSearch.get(passage);
     if (prepared !== undefined) {
@@ -117,6 +154,7 @@ export function searchPassageIds(study: Study, query: string): Set<string> {
   for (const voice of study.rabbinicVoices) addLinked(matchesQuery(voice, needle), voice.passageIds);
   for (const parallel of study.ancientParallels) addLinked(matchesQuery(parallel, needle), parallel.passageIds);
   for (const location of study.locations) addLinked(matchesQuery(location, needle), location.passageIds);
+  cache.set(needle, ids);
   return ids;
 }
 
@@ -129,21 +167,18 @@ export function passagePool(study: Study, state: ExplorerState): Passage[] {
     const location = study.locations.find((item) => item.id === state.locationId);
     const ids = new Set(location?.passageIds ?? []);
     passages = passages.filter((passage) => ids.has(passage.id));
-  } else if (state.query.trim()) {
-    const ids = searchPassageIds(study, state.query);
-    passages = passages.filter((passage) => ids.has(passage.id));
-  } else if (!state.book && state.topicId) {
-    passages = passages.filter((passage) => passage.topicId === state.topicId);
+  } else if (!state.book && state.topicId && !state.query.trim()) {
+    passages = [...(groupedPassages(study).get(state.topicId) ?? [])];
   }
-  if (state.locationId && state.query.trim()) {
+  if (state.query.trim()) {
     const ids = searchPassageIds(study, state.query);
     passages = passages.filter((passage) => ids.has(passage.id));
   }
   return passages;
 }
 
-export function ensurePassage(study: Study, state: ExplorerState): ExplorerState {
-  const pool = passagePool(study, state);
+export function ensurePassage(study: Study, state: ExplorerState, passages = passagePool(study, state)): ExplorerState {
+  const pool = passages;
   if (pool.some((passage) => passage.id === state.passageId)) return state;
   const fallback = pool[0];
   return {
@@ -154,11 +189,8 @@ export function ensurePassage(study: Study, state: ExplorerState): ExplorerState
 }
 
 function topicPassageIds(study: Study, topicId: string | null): Set<string> {
-  return new Set(
-    allPassages(study)
-      .filter((passage) => passage.topicId === topicId)
-      .map((passage) => passage.id),
-  );
+  if (!topicId) return new Set();
+  return new Set((groupedPassages(study).get(topicId) ?? []).map((passage) => passage.id));
 }
 
 export interface LinkedGroups<T> {
@@ -172,9 +204,9 @@ function selectLinked<T extends { id: string; passageIds: string[] }>(
   items: T[],
   passage: Passage | undefined,
   listedOnPassage: (id: string) => boolean,
+  poolIds = new Set(passagePool(study, state).map((item) => item.id)),
 ): LinkedGroups<T> {
   const query = state.query.trim();
-  const poolIds = new Set(passagePool(study, state).map((item) => item.id));
   const linkedToPassage = (item: T) => (passage ? listedOnPassage(item.id) || item.passageIds.includes(passage.id) : false);
 
   if (query) {
@@ -210,9 +242,16 @@ function primaryLinked<T extends { id: string }>(groups: LinkedGroups<T>, state:
   return groups.direct.length ? groups.direct : groups.contextual;
 }
 
-export function linkedBridges(study: Study, state: ExplorerState): LinkedGroups<WordBridge> {
+export function linkedBridges(study: Study, state: ExplorerState, poolIds?: Set<string>): LinkedGroups<WordBridge> {
   const passage = passageById(study, state.passageId);
-  return selectLinked(study, state, study.wordBridges, passage, (id) => passage?.wordBridgeIds.includes(id) ?? false);
+  return selectLinked(
+    study,
+    state,
+    study.wordBridges,
+    passage,
+    (id) => passage?.wordBridgeIds.includes(id) ?? false,
+    poolIds,
+  );
 }
 
 export function visibleBridges(study: Study, state: ExplorerState): WordBridge[] {
@@ -223,13 +262,20 @@ export function contextualBridges(study: Study, state: ExplorerState): WordBridg
   return linkedBridges(study, state).contextual;
 }
 
-export function visibleVoices(study: Study, state: ExplorerState): RabbinicVoice[] {
+export function visibleVoices(study: Study, state: ExplorerState, poolIds?: Set<string>): RabbinicVoice[] {
   const passage = passageById(study, state.passageId);
-  const groups = selectLinked(study, state, study.rabbinicVoices, passage, (id) => passage?.rabbinicIds.includes(id) ?? false);
+  const groups = selectLinked(
+    study,
+    state,
+    study.rabbinicVoices,
+    passage,
+    (id) => passage?.rabbinicIds.includes(id) ?? false,
+    poolIds,
+  );
   return primaryLinked(groups, state, Boolean(passage));
 }
 
-export function visibleParallels(study: Study, state: ExplorerState): AncientParallel[] {
+export function visibleParallels(study: Study, state: ExplorerState, poolIds?: Set<string>): AncientParallel[] {
   const passage = passageById(study, state.passageId);
   const groups = selectLinked(
     study,
@@ -237,17 +283,18 @@ export function visibleParallels(study: Study, state: ExplorerState): AncientPar
     study.ancientParallels,
     passage,
     (id) => passage?.parallelIds.includes(id) ?? false,
+    poolIds,
   );
   return primaryLinked(groups, state, Boolean(passage));
 }
 
-export function emphasisedLocationIds(study: Study, state: ExplorerState): string[] {
+export function emphasisedLocationIds(study: Study, state: ExplorerState, poolIds?: Set<string>): string[] {
   const passage = passageById(study, state.passageId);
   if (state.locationId) return [state.locationId];
   if (state.query.trim()) {
-    const poolIds = new Set(passagePool(study, state).map((item) => item.id));
+    const ids = poolIds ?? new Set(passagePool(study, state).map((item) => item.id));
     return study.locations
-      .filter((location) => matchesQuery(location, state.query) || location.passageIds.some((id) => poolIds.has(id)))
+      .filter((location) => matchesQuery(location, state.query) || location.passageIds.some((id) => ids.has(id)))
       .map((location) => location.id);
   }
   return passage?.locationIds ?? [];
@@ -271,17 +318,27 @@ export function isExplorerHash(hash: string): boolean {
   return HASH_KEYS.some((key) => params.has(key));
 }
 
-export function stateToHash(state: ExplorerState, studyId?: string | null): string {
+/**
+ * Deterministic fragment: study, passage, query, layer, then the filters.
+ * `osfGz` is kept last so it never occupies a view-state key.
+ */
+export function stateToHash(state: ExplorerState, studyId?: string | null, osfGz?: string | null): string {
   const params = new URLSearchParams();
   if (studyId) params.set("study", studyId);
-  if (state.topicId) params.set("topic", state.topicId);
   if (state.passageId) params.set("passage", state.passageId);
   if (state.query.trim()) params.set("q", state.query.trim());
+  if (state.layer !== "scripture") params.set("layer", state.layer);
+  if (state.topicId) params.set("topic", state.topicId);
   if (state.book) params.set("book", state.book);
   if (state.locationId) params.set("place", state.locationId);
-  if (state.layer !== "scripture") params.set("layer", state.layer);
+  if (osfGz) params.set("osf-gz", osfGz);
   const value = params.toString();
   return value ? `#${value}` : "#";
+}
+
+export function osfGzFromHash(hash: string): string | null {
+  const value = new URLSearchParams(hash.replace(/^#/, "")).get("osf-gz");
+  return value || null;
 }
 
 /**
