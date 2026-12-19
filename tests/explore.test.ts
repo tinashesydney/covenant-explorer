@@ -1,10 +1,17 @@
 import { expect, test } from "vitest";
 import studyJson from "../data/studies/solomon-4-prosperity.json";
+import { loadStudies } from "../src/lib/load";
 import {
+  contextualBridges,
   emphasisedLocationIds,
   ensurePassage,
+  isExplorerHash,
+  normalise,
   passageById,
   passagePool,
+  stateFromHash,
+  stateToHash,
+  studyIdFromHash,
   visibleBridges,
   visibleParallels,
   visibleVoices,
@@ -21,6 +28,7 @@ function state(partial: Partial<ExplorerState> = {}): ExplorerState {
     topicId: "01-abraham",
     passageId: "genesis-12-1-3",
     query: "",
+    book: null,
     locationId: null,
     layer: "scripture",
     ...partial,
@@ -108,4 +116,70 @@ test("leaves Ophir unnamed on the map", () => {
 
 test("prints the Lockman NASB 2020 notice exactly", () => {
   expect(study.copyrightNotice).toBe(notice);
+});
+
+test("book filter matches the book field and keeps Galatians out of Genesis", () => {
+  const abrahamic = loadStudies().find((item) => item.id === "abrahamic-covenant");
+  expect(abrahamic).toBeTruthy();
+  const pool = passagePool(abrahamic!, {
+    topicId: "call-and-blessing",
+    passageId: "gen-12-1-3",
+    query: "",
+    book: "Galatians",
+    locationId: null,
+    layer: "scripture",
+  });
+  expect(pool.length).toBeGreaterThan(0);
+  expect(pool.every((passage) => passage.book === "Galatians")).toBe(true);
+  expect(pool.some((passage) => passage.book === "Genesis")).toBe(false);
+});
+
+test("keeps direct word studies apart from the rest of the chapter", () => {
+  const davidic = loadStudies().find((item) => item.id === "davidic-covenant");
+  expect(davidic).toBeTruthy();
+  const current = ensurePassage(davidic!, {
+    topicId: "messianic-echo",
+    passageId: "luke-1-32-33",
+    query: "",
+    book: null,
+    locationId: null,
+    layer: "words",
+  });
+  expect(visibleBridges(davidic!, current).map((bridge) => bridge.id)).toEqual(["bayit-oikos"]);
+  expect(contextualBridges(davidic!, current).map((bridge) => bridge.id)).toContain("chesed-eleos");
+  expect(visibleBridges(davidic!, current).some((bridge) => bridge.id === "chesed-eleos")).toBe(false);
+});
+
+test("search ignores Hebrew points and Greek combining marks", () => {
+  expect(normalise("בַּיִת")).toBe(normalise("בית"));
+  expect(normalise("οἶκος")).toBe("οικος");
+  const davidic = loadStudies().find((item) => item.id === "davidic-covenant")!;
+  for (const query of ["בית", "οικος"]) {
+    const current = ensurePassage(davidic, {
+      topicId: null,
+      passageId: null,
+      query,
+      book: null,
+      locationId: null,
+      layer: "words",
+    });
+    expect(visibleBridges(davidic, current).some((bridge) => bridge.id === "bayit-oikos")).toBe(true);
+  }
+});
+
+test("reload hash keeps Davidic Covenant on Luke 1:32-33", () => {
+  const davidic = loadStudies().find((item) => item.id === "davidic-covenant")!;
+  const current = ensurePassage(davidic, {
+    topicId: "messianic-echo",
+    passageId: "luke-1-32-33",
+    query: "",
+    book: null,
+    locationId: null,
+    layer: "scripture",
+  });
+  const hash = stateToHash(current, davidic.id);
+  expect(studyIdFromHash(hash)).toBe("davidic-covenant");
+  expect(hash).toContain("passage=luke-1-32-33");
+  expect(stateFromHash(davidic, hash).passageId).toBe("luke-1-32-33");
+  expect(isExplorerHash("#reading")).toBe(false);
 });

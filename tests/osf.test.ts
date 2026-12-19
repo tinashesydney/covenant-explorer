@@ -8,6 +8,7 @@ test("loads all 4 built-in OSF v1 studies with relationship labels", () => {
   for (const study of studies) {
     expect(study.osfVersion).toBe("1.0");
     expect(study.contentHash).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(study.integrity).toBe("verified");
     expect(study.topics.length).toBeGreaterThan(0);
     for (const wb of study.wordBridges) {
       expect(RELATIONSHIP_LABELS[wb.relationshipType]).toBeTruthy();
@@ -55,6 +56,7 @@ test("parseStudyPayload normalizes minimal external OSF v1 JSON", () => {
   expect(study.id).toBe("external-test");
   expect(study.topics[0].passages[0].wordBridgeIds).toContain("w1");
   expect(study.wordBridges[0].relationshipType).toBe("canonical_allusion");
+  expect(study.integrity).toBe("unverified");
 });
 
 test("validateStudyUrl enforces HTTPS and blocks private/loopback URLs", () => {

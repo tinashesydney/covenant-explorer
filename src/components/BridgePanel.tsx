@@ -13,56 +13,81 @@ const roleLabel = {
 interface BridgePanelProps {
   study: Study;
   bridges: WordBridge[];
+  contextual?: WordBridge[];
   onPassage: (id: string) => void;
 }
 
-export function BridgePanel({ study, bridges, onPassage }: BridgePanelProps) {
-  if (!bridges.length) return <p className="empty">{copy.noWords}</p>;
+function scriptDirection(role: WordBridge["steps"][number]["role"]): { lang: "he" | "grc"; dir: "rtl" | "ltr" } {
+  if (role === "hebrew" || role === "aramaic") return { lang: "he", dir: "rtl" };
+  return { lang: "grc", dir: "ltr" };
+}
+
+function BridgeCard({
+  study,
+  bridge,
+  onPassage,
+}: {
+  study: Study;
+  bridge: WordBridge;
+  onPassage: (id: string) => void;
+}) {
+  const relLabel = RELATIONSHIP_LABELS[bridge.relationshipType] ?? bridge.relationshipType;
+  return (
+    <article className="card" data-bridge-id={bridge.id}>
+      <div className="card-head">
+        <h3>{bridge.title}</h3>
+        <span
+          className={`relationship-badge rel-${bridge.relationshipType}`}
+          title={`Relationship type: ${bridge.relationshipType}`}
+        >
+          {relLabel}
+        </span>
+      </div>
+      <ol className="steps">
+        {bridge.steps.map((step, index) => {
+          const direction = scriptDirection(step.role);
+          return (
+            <li key={`${bridge.id}-${index}`} className={`step step-${step.role}`}>
+              <p className="step-role">{roleLabel[step.role]}</p>
+              {step.script ? (
+                <bdi className="script" lang={direction.lang} dir={direction.dir}>
+                  {step.script}
+                </bdi>
+              ) : null}
+              <p className="term">
+                <em>{step.transliteration}</em>
+              </p>
+              <p className="strong">
+                {copy.strongLabel} {step.strong || copy.notRecorded}
+              </p>
+              <p className="gloss">{step.gloss}</p>
+              {step.references.length ? <p className="refs">{step.references.join(" · ")}</p> : null}
+            </li>
+          );
+        })}
+      </ol>
+      <p>{bridge.summary}</p>
+      <PassageChips study={study} ids={bridge.passageIds} onPassage={onPassage} />
+    </article>
+  );
+}
+
+export function BridgePanel({ study, bridges, contextual = [], onPassage }: BridgePanelProps) {
+  if (!bridges.length && !contextual.length) return <p className="empty">{copy.noWords}</p>;
 
   return (
     <div className="card-stack">
-      {bridges.map((bridge) => {
-        const relLabel = RELATIONSHIP_LABELS[bridge.relationshipType] ?? "Lexical root";
-        return (
-          <article key={bridge.id} className="card" data-bridge-id={bridge.id}>
-            <div className="card-head">
-              <h3>{bridge.title}</h3>
-              <span
-                className={`relationship-badge rel-${bridge.relationshipType}`}
-                title={`Relationship type: ${bridge.relationshipType}`}
-              >
-                {relLabel}
-              </span>
-            </div>
-            <ol className="steps">
-              {bridge.steps.map((step, index) => (
-                <li key={`${bridge.id}-${index}`} className={`step step-${step.role}`}>
-                  <p className="step-role">{roleLabel[step.role]}</p>
-                  {step.script ? (
-                    <p
-                      className="script"
-                      lang={step.role === "hebrew" || step.role === "aramaic" ? "he" : "grc"}
-                      dir={step.role === "hebrew" || step.role === "aramaic" ? "rtl" : "ltr"}
-                    >
-                      {step.script}
-                    </p>
-                  ) : null}
-                  <p className="term">
-                    <em>{step.transliteration}</em>
-                  </p>
-                  <p className="strong">
-                    {copy.strongLabel} {step.strong || copy.notRecorded}
-                  </p>
-                  <p className="gloss">{step.gloss}</p>
-                  {step.references.length ? <p className="refs">{step.references.join(" · ")}</p> : null}
-                </li>
-              ))}
-            </ol>
-            <p>{bridge.summary}</p>
-            <PassageChips study={study} ids={bridge.passageIds} onPassage={onPassage} />
-          </article>
-        );
-      })}
+      {bridges.map((bridge) => (
+        <BridgeCard key={bridge.id} study={study} bridge={bridge} onPassage={onPassage} />
+      ))}
+      {contextual.length ? (
+        <section className="contextual-bridges" aria-label={copy.elsewhereInChapter}>
+          <h3 className="chain-label">{copy.elsewhereInChapter}</h3>
+          {contextual.map((bridge) => (
+            <BridgeCard key={bridge.id} study={study} bridge={bridge} onPassage={onPassage} />
+          ))}
+        </section>
+      ) : null}
     </div>
   );
 }

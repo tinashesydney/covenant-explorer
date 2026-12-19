@@ -1,6 +1,11 @@
+import Ajv2020 from "ajv/dist/2020.js";
+import addFormats from "ajv-formats";
+import type { ErrorObject } from "ajv";
+import osfSchema from "../../data/schema/osf-v1.schema.json";
 import type {
   AncientParallel,
   ChainRole,
+  IntegrityStatus,
   Location,
   Passage,
   RabbinicVoice,
@@ -9,6 +14,7 @@ import type {
   Topic,
   WordBridge,
 } from "../types";
+import { sha256Hex } from "./sha256";
 
 export const RELATIONSHIP_LABELS: Record<RelationshipType, string> = {
   lexical_root: "Lexical root",
@@ -20,51 +26,165 @@ export const RELATIONSHIP_LABELS: Record<RelationshipType, string> = {
 };
 
 const VALID_RELATIONSHIPS = new Set<string>(Object.keys(RELATIONSHIP_LABELS));
+const VALID_ROLES = new Set<string>(["hebrew", "septuagint", "new-testament", "aramaic"]);
+const HASH_PATTERN = /^sha256:[0-9a-f]{64}$/;
+
+const ajv = new Ajv2020({ allErrors: true, strict: false });
+addFormats(ajv);
+const validateOsf = ajv.compile(osfSchema);
 
 function asRelationship(raw: unknown): RelationshipType {
   if (typeof raw === "string" && VALID_RELATIONSHIPS.has(raw)) {
     return raw as RelationshipType;
   }
-  return "lexical_root";
+  throw new Error(
+    `Unknown relationship type ${JSON.stringify(raw)}. Expected ${[...VALID_RELATIONSHIPS].join(", ")}.`,
+  );
 }
 
 function asRole(raw: unknown): ChainRole {
-  if (raw === "hebrew" || raw === "septuagint" || raw === "new-testament" || raw === "aramaic") {
-    return raw;
+  if (typeof raw === "string" && VALID_ROLES.has(raw)) {
+    return raw as ChainRole;
   }
-  return "hebrew";
+  throw new Error(
+    `Unknown language role ${JSON.stringify(raw)}. Expected hebrew, septuagint, new-testament, or aramaic.`,
+  );
+}
+
+function sortValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sortValue);
+  if (value && typeof value === "object") {
+    const source = value as Record<string, unknown>;
+    const sorted: Record<string, unknown> = {};
+    for (const key of Object.keys(source).sort()) sorted[key] = sortValue(source[key]);
+    return sorted;
+  }
+  return value;
+}
+
+/**
+ * Canonical SHA-256 used by scripture-verify: every key except `content_hash`
+ * and `evidence`, sorted recursively, compact JSON, UTF-8.
+ */
+export function canonicalContentHash(study: Record<string, unknown>): string {
+  const canonical: Record<string, unknown> = {};
+  for (const key of Object.keys(study).sort()) {
+    if (key === "content_hash" || key === "evidence") continue;
+    canonical[key] = sortValue(study[key]);
+  }
+  return `sha256:${sha256Hex(JSON.stringify(canonical))}`;
+}
+
+export function integrityOf(study: Record<string, unknown>): IntegrityStatus {
+  const actual = study.content_hash;
+  if (typeof actual !== "string" || !HASH_PATTERN.test(actual)) return "unverified";
+  return canonicalContentHash(study) === actual ? "verified" : "unverified";
+}
+
+function readPath(data: unknown, instancePath: string): unknown {
+  let current = data;
+  for (const part of instancePath.split("/").filter(Boolean)) {
+    if (!current || typeof current !== "object") return undefined;
+    current = (current as Record<string, unknown>)[part];
+  }
+  return current;
+}
+
+function formatOsfError(data: unknown, error: ErrorObject): string {
+  const path = error.instancePath || "";
+  const missing = (error.params as { missingProperty?: string }).missingProperty;
+  if (path.endsWith("/role") && (error.keyword === "enum" || error.keyword === "const")) {
+    return `Unknown language role ${JSON.stringify(readPath(data, path))}. Expected hebrew, septuagint, new-testament, or aramaic.`;
+  }
+  if (path.endsWith("/relationship_type") && error.keyword === "enum") {
+    return `Unknown relationship type ${JSON.stringify(readPath(data, path))}. Expected ${[...VALID_RELATIONSHIPS].join(", ")}.`;
+  }
+  if (path === "/content_hash" && (error.keyword === "pattern" || error.keyword === "type")) {
+    return "Malformed content_hash. Expected sha256: followed by 64 lowercase hex characters.";
+  }
+  if (path === "/osf_version" && (error.keyword === "const" || error.keyword === "enum")) {
+    return `Unsupported OSF version ${JSON.stringify(readPath(data, path))}. This app reads OSF v1 (1.0) only.`;
+  }
+  if (error.keyword === "required" && missing) {
+    return `Malformed OSF payload: missing required field ${missing}.`;
+  }
+  const where = path || "/";
+  return `Malformed OSF payload at ${where}: ${error.message ?? "invalid"}.`;
+}
+
+function assertValidOsf(data: Record<string, unknown>): void {
+  if (validateOsf(data)) return;
+  const errors = validateOsf.errors ?? [];
+  const message = errors.map((error) => formatOsfError(data, error)).join(" ");
+  throw new Error(message || "Malformed OSF payload.");
+}
+
+function looksLikeOsf(obj: Record<string, unknown>): boolean {
+  return "osf_version" in obj || "word_studies" in obj || "content_hash" in obj || "rabbinic_notes" in obj;
 }
 
 export function isOsfV1(data: unknown): data is Record<string, unknown> {
-  if (!data || typeof data !== "object") return false;
+  if (!data || typeof data !== "object" || Array.isArray(data)) return false;
   const obj = data as Record<string, unknown>;
   return obj.osf_version === "1.0" && Array.isArray(obj.passages);
 }
 
+function stringList(value: unknown): string[] {
+  return Array.isArray(value) ? value.map(String) : [];
+}
+
+function firstList(source: Record<string, unknown>, snake: string, camel: string): string[] {
+  if (Array.isArray(source[snake])) return stringList(source[snake]);
+  if (Array.isArray(source[camel])) return stringList(source[camel]);
+  return [];
+}
+
 /**
- * Normalize either a pure OSF v1 JSON document (snake_case) or a hybrid Study JSON
- * into Covenant Explorer's Study model.
+ * Normalize either a pure OSF v1 JSON document (snake_case) or a legacy Study JSON
+ * into Covenant Explorer's Study model. OSF documents are schema-validated and hashed
+ * before they are returned.
  */
 export function parseStudyPayload(raw: unknown): Study {
-  if (!raw || typeof raw !== "object") {
-    throw new Error("Study payload must be a JSON object.");
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error("Malformed OSF payload: study must be a JSON object.");
   }
   const obj = raw as Record<string, unknown>;
 
-  if (!isOsfV1(obj)) {
-    // Legacy study format fallback
-    const legacy = obj as unknown as Study;
-    return {
-      ...legacy,
-      wordBridges: (legacy.wordBridges || []).map((wb) => ({
-        ...wb,
-        relationshipType: asRelationship(wb.relationshipType),
-      })),
-    };
+  if ("osf_version" in obj && obj.osf_version !== "1.0") {
+    throw new Error(
+      `Unsupported OSF version ${JSON.stringify(obj.osf_version)}. This app reads OSF v1 (1.0) only.`,
+    );
   }
 
+  if (obj.osf_version === "1.0" || looksLikeOsf(obj)) {
+    assertValidOsf(obj);
+    const study = normalizeOsf(obj);
+    study.integrity = integrityOf(obj);
+    return study;
+  }
+
+  return normalizeLegacy(obj);
+}
+
+function normalizeLegacy(obj: Record<string, unknown>): Study {
+  const legacy = obj as unknown as Study;
+  return {
+    ...legacy,
+    integrity: integrityOf(obj),
+    wordBridges: (legacy.wordBridges || []).map((wb) => ({
+      ...wb,
+      relationshipType: asRelationship(wb.relationshipType),
+      steps: (wb.steps || []).map((step) => ({ ...step, role: asRole(step.role) })),
+    })),
+  };
+}
+
+function normalizeOsf(obj: Record<string, unknown>): Study {
   const rights = (obj.rights && typeof obj.rights === "object" ? obj.rights : {}) as Record<string, unknown>;
-  const evidenceRaw = (obj.evidence && typeof obj.evidence === "object" ? obj.evidence : null) as Record<string, unknown> | null;
+  const evidenceRaw = (obj.evidence && typeof obj.evidence === "object" ? obj.evidence : null) as Record<
+    string,
+    unknown
+  > | null;
 
   const rawPassages = Array.isArray(obj.passages) ? (obj.passages as Record<string, unknown>[]) : [];
   const passages: Passage[] = rawPassages.map((p, idx) => ({
@@ -76,30 +196,13 @@ export function parseStudyPayload(raw: unknown): Study {
     title: String(p.title ?? p.reference ?? `Passage ${idx + 1}`),
     lead: String(p.lead ?? ""),
     text: String(p.text ?? ""),
-    themes: Array.isArray(p.themes) ? p.themes.map(String) : [],
-    locationIds: Array.isArray(p.location_ids)
-      ? p.location_ids.map(String)
-      : Array.isArray(p.locationIds)
-        ? p.locationIds.map(String)
-        : [],
-    wordBridgeIds: Array.isArray(p.word_bridge_ids)
-      ? p.word_bridge_ids.map(String)
-      : Array.isArray(p.wordBridgeIds)
-        ? p.wordBridgeIds.map(String)
-        : [],
-    rabbinicIds: Array.isArray(p.rabbinic_ids)
-      ? p.rabbinic_ids.map(String)
-      : Array.isArray(p.rabbinicIds)
-        ? p.rabbinicIds.map(String)
-        : [],
-    parallelIds: Array.isArray(p.parallel_ids)
-      ? p.parallel_ids.map(String)
-      : Array.isArray(p.parallelIds)
-        ? p.parallelIds.map(String)
-        : [],
+    themes: stringList(p.themes),
+    locationIds: firstList(p, "location_ids", "locationIds"),
+    wordBridgeIds: firstList(p, "word_bridge_ids", "wordBridgeIds"),
+    rabbinicIds: firstList(p, "rabbinic_ids", "rabbinicIds"),
+    parallelIds: firstList(p, "parallel_ids", "parallelIds"),
   }));
 
-  // Group passages into topics
   const rawTopics = Array.isArray(obj.topics) ? (obj.topics as Record<string, unknown>[]) : [];
   let topics: Topic[];
   if (rawTopics.length > 0) {
@@ -111,15 +214,13 @@ export function parseStudyPayload(raw: unknown): Study {
         number: String(t.number ?? String(idx + 1).padStart(2, "0")),
         title: String(t.title ?? `Section ${idx + 1}`),
         summary: String(t.summary ?? ""),
-        themes: Array.isArray(t.themes) ? t.themes.map(String) : [],
+        themes: stringList(t.themes),
         passages: matched,
       };
     });
     const assigned = new Set(topics.flatMap((t) => t.passages.map((p) => p.id)));
     const unassigned = passages.filter((p) => !assigned.has(p.id));
-    if (unassigned.length > 0) {
-      topics[0].passages.push(...unassigned);
-    }
+    if (unassigned.length > 0) topics[0].passages.push(...unassigned);
   } else {
     topics = [
       {
@@ -144,12 +245,8 @@ export function parseStudyPayload(raw: unknown): Study {
     title: String(w.title ?? ""),
     summary: String(w.summary ?? ""),
     relationshipType: asRelationship(w.relationship_type ?? w.relationshipType),
-    keywords: Array.isArray(w.keywords) ? w.keywords.map(String) : [],
-    passageIds: Array.isArray(w.passage_ids)
-      ? w.passage_ids.map(String)
-      : Array.isArray(w.passageIds)
-        ? w.passageIds.map(String)
-        : [],
+    keywords: stringList(w.keywords),
+    passageIds: firstList(w, "passage_ids", "passageIds"),
     steps: Array.isArray(w.steps)
       ? (w.steps as Record<string, unknown>[]).map((s) => ({
           role: asRole(s.role),
@@ -158,7 +255,7 @@ export function parseStudyPayload(raw: unknown): Study {
           transliteration: String(s.transliteration ?? s.term ?? ""),
           strong: String(s.strong ?? ""),
           gloss: String(s.gloss ?? ""),
-          references: Array.isArray(s.references) ? s.references.map(String) : [],
+          references: stringList(s.references),
         }))
       : [],
   }));
@@ -183,16 +280,8 @@ export function parseStudyPayload(raw: unknown): Study {
           url: String(l.url ?? ""),
         }))
       : [],
-    passageIds: Array.isArray(r.passage_ids)
-      ? r.passage_ids.map(String)
-      : Array.isArray(r.passageIds)
-        ? r.passageIds.map(String)
-        : [],
-    topicIds: Array.isArray(r.topic_ids)
-      ? r.topic_ids.map(String)
-      : Array.isArray(r.topicIds)
-        ? r.topicIds.map(String)
-        : [],
+    passageIds: firstList(r, "passage_ids", "passageIds"),
+    topicIds: firstList(r, "topic_ids", "topicIds"),
   }));
 
   const rawParallels = Array.isArray(obj.ancient_parallels)
@@ -210,16 +299,8 @@ export function parseStudyPayload(raw: unknown): Study {
     summary: String(ap.summary ?? ""),
     explanation: String(ap.explanation ?? ""),
     sourceUrl: String(ap.source_url ?? ap.sourceUrl ?? ""),
-    passageIds: Array.isArray(ap.passage_ids)
-      ? ap.passage_ids.map(String)
-      : Array.isArray(ap.passageIds)
-        ? ap.passageIds.map(String)
-        : [],
-    locationIds: Array.isArray(ap.location_ids)
-      ? ap.location_ids.map(String)
-      : Array.isArray(ap.locationIds)
-        ? ap.locationIds.map(String)
-        : [],
+    passageIds: firstList(ap, "passage_ids", "passageIds"),
+    locationIds: firstList(ap, "location_ids", "locationIds"),
   }));
 
   const rawLocations = Array.isArray(obj.locations) ? (obj.locations as Record<string, unknown>[]) : [];
@@ -233,14 +314,9 @@ export function parseStudyPayload(raw: unknown): Study {
     pinned: Boolean(loc.pinned ?? (typeof loc.latitude === "number" && typeof loc.longitude === "number")),
     identification: String(loc.identification ?? "Identified"),
     role: String(loc.role ?? ""),
-    passageIds: Array.isArray(loc.passage_ids)
-      ? loc.passage_ids.map(String)
-      : Array.isArray(loc.passageIds)
-        ? loc.passageIds.map(String)
-        : [],
+    passageIds: firstList(loc, "passage_ids", "passageIds"),
   }));
 
-  // Ensure bidirectional passage links for OSF v1 files that only specify passage_ids on word_studies/rabbinic_notes
   const passageMap = new Map(passages.map((p) => [p.id, p]));
   for (const wb of wordBridges) {
     for (const pid of wb.passageIds) {
@@ -267,14 +343,22 @@ export function parseStudyPayload(raw: unknown): Study {
     }
   }
 
+  const verifier = typeof evidenceRaw?.verifier === "string" ? evidenceRaw.verifier : "";
+  const verifierVersion =
+    typeof evidenceRaw?.verifier_version === "string"
+      ? evidenceRaw.verifier_version
+      : typeof evidenceRaw?.verifierVersion === "string"
+        ? evidenceRaw.verifierVersion
+        : "";
+
   return {
     id: String(obj.id ?? "custom-study"),
     osfVersion: String(obj.osf_version ?? "1.0"),
     contentHash: typeof obj.content_hash === "string" ? obj.content_hash : undefined,
     evidence: evidenceRaw
       ? {
-          verifier: String(evidenceRaw.verifier ?? "scripture-verify"),
-          verifierVersion: String(evidenceRaw.verifier_version ?? "2.0.0"),
+          verifier,
+          verifierVersion,
           verifiedAt: typeof evidenceRaw.verified_at === "string" ? evidenceRaw.verified_at : undefined,
           dimensions:
             evidenceRaw.dimensions && typeof evidenceRaw.dimensions === "object"
@@ -297,8 +381,28 @@ export function parseStudyPayload(raw: unknown): Study {
     rabbinicVoices,
     ancientParallels,
     locations,
-    bibliography: Array.isArray(obj.bibliography) ? obj.bibliography.map(String) : [],
+    bibliography: stringList(obj.bibliography),
   };
+}
+
+/**
+ * Rewrite github.com/<owner>/<repo>/blob/<ref>/<path> to the raw file URL.
+ * Other URLs are returned unchanged.
+ */
+export function rewriteGitHubBlobUrl(rawUrl: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return rawUrl;
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (host !== "github.com" && host !== "www.github.com") return rawUrl;
+  const parts = parsed.pathname.split("/").filter(Boolean);
+  if (parts.length < 5 || parts[2] !== "blob") return rawUrl;
+  const [owner, repo, , ref, ...rest] = parts;
+  const path = rest.map((segment) => encodeURIComponent(segment)).join("/");
+  return `https://raw.githubusercontent.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${encodeURIComponent(ref)}/${path}`;
 }
 
 /**
@@ -333,10 +437,11 @@ export function validateStudyUrl(rawUrl: string): URL {
 
 const MAX_REMOTE_BYTES = 5_000_000;
 
-export async function fetchStudyFromUrl(rawUrl: string): Promise<Study> {
-  const url = validateStudyUrl(rawUrl);
+export async function fetchStudyFromUrl(rawUrl: string, signal?: AbortSignal): Promise<Study> {
+  const url = validateStudyUrl(rewriteGitHubBlobUrl(rawUrl));
   const response = await fetch(url.toString(), {
     headers: { Accept: "application/json" },
+    signal,
   });
   if (!response.ok) {
     throw new Error(`Could not load study (${response.status} ${response.statusText}).`);
@@ -345,6 +450,15 @@ export async function fetchStudyFromUrl(rawUrl: string): Promise<Study> {
   if (text.length > MAX_REMOTE_BYTES) {
     throw new Error("Remote OSF study exceeds the 5 MB safety limit.");
   }
-  const parsed = JSON.parse(text);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error("Malformed OSF payload: the response is not JSON.");
+  }
   return parseStudyPayload(parsed);
+}
+
+export function isAbortError(err: unknown): boolean {
+  return (err instanceof DOMException || err instanceof Error) && err.name === "AbortError";
 }

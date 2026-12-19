@@ -363,10 +363,17 @@ a { color: var(--gold-ink); }
 .step-role, .strong { font-size: 0.78rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
 
 .script {
+  display: block;
   margin: 4px 0;
   font-family: "Source Serif 4", "Noto Serif Hebrew", serif;
   font-size: 1.45rem;
   line-height: 1.3;
+  unicode-bidi: isolate;
+}
+
+.reading:focus {
+  outline: 2px solid var(--gold-mark);
+  outline-offset: 4px;
 }
 
 .term { margin: 0; }
@@ -498,6 +505,10 @@ a { color: var(--gold-ink); }
     overflow: hidden;
   }
 
+  .app-shell:has(.load-banner) {
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+  }
+
   .header-inner {
     grid-template-columns: minmax(240px, 0.7fr) minmax(0, 1.5fr);
     align-items: end;
@@ -582,7 +593,8 @@ a { color: var(--gold-ink); }
     padding: 8px 18px 10px;
   }
 
-  .site-footer details { flex-basis: 100%; }
+  .site-footer details,
+  .site-footer .integrity-block { flex-basis: 100%; }
 
   .copyright-notice, .licence { margin: 0; }
 }
@@ -665,6 +677,59 @@ a { color: var(--gold-ink); }
   background: rgba(27, 94, 74, 0.12);
   border-bottom: 1px solid rgba(27, 94, 74, 0.25);
   font-size: 0.88rem;
+}
+.load-banner.is-error {
+  background: rgba(139, 38, 53, 0.12);
+  border-bottom-color: rgba(139, 38, 53, 0.4);
+  color: #6d1a28;
+}
+[data-theme="dark"] .load-banner.is-error {
+  color: #ffb4b4;
+}
+.integrity-block {
+  flex-basis: 100%;
+  margin: 0.35rem 0 0.15rem;
+}
+.study-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.2rem 0;
+}
+.status-badge {
+  display: inline-block;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  padding: 0.18rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+}
+.integrity-verified,
+.evidence-checked { color: #1b5e4a; }
+.integrity-unverified,
+.evidence-failed,
+.evidence-missing { color: #8b2635; }
+.evidence-incomplete { color: #7a4b12; }
+.site-header .integrity-verified,
+.site-header .evidence-checked { color: #b7e4c7; }
+.site-header .integrity-unverified,
+.site-header .evidence-failed,
+.site-header .evidence-missing { color: #ffb4b4; }
+.site-header .evidence-incomplete { color: #f6c270; }
+.evidence-dimensions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.9rem;
+  margin: 0.25rem 0 0.45rem;
+  padding: 0;
+  list-style: none;
+  font-size: 0.82rem;
+}
+.contextual-bridges {
+  margin-top: 1rem;
+  padding-top: 0.4rem;
+  border-top: 1px solid var(--line);
 }
 .app-shell.is-dragging {
   outline: 3px dashed #2b4c7e;

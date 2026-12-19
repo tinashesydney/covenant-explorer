@@ -97,6 +97,8 @@ export interface Topic {
   passages: Passage[];
 }
 
+export type IntegrityStatus = "verified" | "unverified";
+
 export interface StudyEvidence {
   verifier: string;
   verifierVersion?: string;
@@ -109,6 +111,7 @@ export interface Study {
   id: string;
   osfVersion?: string;
   contentHash?: string;
+  integrity?: IntegrityStatus;
   evidence?: StudyEvidence;
   title: string;
   series: string;
