@@ -1,0 +1,6 @@
+Natural Earth 1:110m land polygons.
+The data are in the public domain.
+https://www.naturalearthdata.com/
+This copy was taken on 19 December 2026 from
+https://github.com/nvkelso/natural-earth-vector/blob/master/geojson/ne_110m_land.geojson
+Please credit Natural Earth when you use the file.

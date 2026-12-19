@@ -1,0 +1,333 @@
+{
+  "osf_version": "1.0",
+  "id": "new-covenant-jeremiah-hebrews",
+  "title": "The New Covenant in Jeremiah 31 & Hebrews 8",
+  "series": "Covenant Studies",
+  "study_number": 3,
+  "edition": "OSF v1 · 2026",
+  "subtitle": "Torah written on the heart: Jeremiah's promise and its longest quotation in the New Testament",
+  "language": "en",
+  "summary": "Compares Jeremiah 31:31-34, Ezekiel 36:26-27, and the extended Septuagint quotation in Hebrews 8:8-12, noting exact quotation links and textual traditions.",
+  "sources": [
+    {
+      "id": "asv-1901",
+      "label": "American Standard Version (1901)",
+      "type": "scripture",
+      "license": "Public Domain"
+    },
+    {
+      "id": "sefaria",
+      "label": "Sefaria (Shabbat 31a, Pirkei Avot 1:1)",
+      "type": "rabbinic",
+      "url": "https://www.sefaria.org",
+      "license": "CC BY-SA / Public Domain"
+    }
+  ],
+  "evidence": {
+    "verifier": "scripture-verify",
+    "verifier_version": "2.0.0",
+    "verified_at": "2026-12-20T00:00:00Z",
+    "dimensions": {
+      "reference_exists": "pass",
+      "quotation_match": "not_checked",
+      "lexical_occurrence": "pass",
+      "permissions_status": "pass",
+      "source_availability": "offline_snapshot"
+    }
+  },
+  "rights": {
+    "scripture_translation": "ASV (1901)",
+    "publisher_profile": "public-domain",
+    "copyright_notice": "Scripture quotations are from the American Standard Version (1901), which is in the public domain.",
+    "license": "MIT",
+    "provenance": "Authored for Covenant Explorer v2.0 and verified against OSF v1 schema by scripture-verify 2.0.0."
+  },
+  "topics": [
+    {
+      "id": "prophetic-promise",
+      "number": "01",
+      "title": "Torah on the Heart",
+      "summary": "Jeremiah and Ezekiel foresee internal renewal and forgiveness of sin.",
+      "themes": [
+        "new-covenant",
+        "heart",
+        "forgiveness"
+      ]
+    },
+    {
+      "id": "hebrews-quotation",
+      "number": "02",
+      "title": "Hebrews 8 & the Mediated Covenant",
+      "summary": "Hebrews cites Jeremiah 31 in full as the theological spine of its priesthood argument.",
+      "themes": [
+        "quotation",
+        "mediator",
+        "fulfilment"
+      ]
+    }
+  ],
+  "passages": [
+    {
+      "id": "jer-31-31-34",
+      "topic_id": "prophetic-promise",
+      "reference": "Jeremiah 31:31-34",
+      "book": "Jeremiah",
+      "translation": "ASV",
+      "title": "A New Covenant Written on the Heart",
+      "lead": "The only explicit Old Testament use of the phrase 'new covenant' (berit chadashah).",
+      "text": "Behold, the days come, saith Jehovah, that I will make a new covenant with the house of Israel, and with the house of Judah... I will put my law in their inward parts, and in their heart will I write it; and I will be their God, and they shall be my people... for I will forgive their iniquity, and their sin will I remember no more.",
+      "themes": [
+        "new-covenant",
+        "heart",
+        "forgiveness"
+      ],
+      "location_ids": [
+        "anathoth",
+        "jerusalem"
+      ],
+      "word_bridge_ids": [
+        "berit-diatheke",
+        "torah-nomos"
+      ],
+      "rabbinic_ids": [
+        "shabbat-31a"
+      ],
+      "parallel_ids": [
+        "damascus-document"
+      ]
+    },
+    {
+      "id": "ezek-36-26-27",
+      "topic_id": "prophetic-promise",
+      "reference": "Ezekiel 36:26-27",
+      "book": "Ezekiel",
+      "translation": "ASV",
+      "title": "A New Heart and a New Spirit",
+      "lead": "Ezekiel complements Jeremiah's inward Torah with the gift of God's Spirit.",
+      "text": "A new heart also will I give you, and a new spirit will I put within you; and I will take away the stony heart out of your flesh, and I will give you a heart of flesh. And I will put my Spirit within you, and cause you to walk in my statutes.",
+      "themes": [
+        "heart",
+        "spirit",
+        "renewal"
+      ],
+      "location_ids": [
+        "jerusalem"
+      ],
+      "word_bridge_ids": [
+        "torah-nomos"
+      ],
+      "rabbinic_ids": [],
+      "parallel_ids": []
+    },
+    {
+      "id": "heb-8-8-12",
+      "topic_id": "hebrews-quotation",
+      "reference": "Hebrews 8:8-12",
+      "book": "Hebrews",
+      "translation": "ASV",
+      "title": "The Longest Old Testament Quotation in the New Testament",
+      "lead": "Hebrews quotes Jeremiah 31:31-34 following the Greek Septuagint (Jeremiah 38 LXX).",
+      "text": "Behold, the days come, saith the Lord, That I will make a new covenant with the house of Israel and with the house of Judah... I will put my laws into their mind, And on their heart also will I write them: And I will be to them a God, And they shall be to me a people... For I will be merciful to their iniquities, And their sins will I remember no more.",
+      "themes": [
+        "new-covenant",
+        "quotation",
+        "forgiveness"
+      ],
+      "location_ids": [
+        "jerusalem"
+      ],
+      "word_bridge_ids": [
+        "berit-diatheke",
+        "torah-nomos"
+      ],
+      "rabbinic_ids": [],
+      "parallel_ids": [
+        "damascus-document"
+      ]
+    }
+  ],
+  "word_studies": [
+    {
+      "id": "berit-diatheke",
+      "title": "New Covenant: berit chadashah to diatheke kaine",
+      "summary": "Hebrews 8:8 reproduces Jeremiah 31:31 (38:31 LXX) directly, linking berit (H1285) with diatheke (G1242).",
+      "relationship_type": "exact_quotation",
+      "keywords": [
+        "berit",
+        "covenant",
+        "diatheke",
+        "new"
+      ],
+      "passage_ids": [
+        "jer-31-31-34",
+        "heb-8-8-12"
+      ],
+      "steps": [
+        {
+          "role": "hebrew",
+          "term": "berit",
+          "script": "בְּרִית",
+          "transliteration": "berit",
+          "strong": "H1285",
+          "gloss": "covenant, binding pledge",
+          "references": [
+            "Jeremiah 31:31"
+          ]
+        },
+        {
+          "role": "septuagint",
+          "term": "diatheke",
+          "script": "διαθήκη",
+          "transliteration": "diatheke",
+          "strong": "G1242",
+          "gloss": "covenant, disposition",
+          "references": [
+            "Jeremiah 38:31 LXX"
+          ]
+        },
+        {
+          "role": "new-testament",
+          "term": "diatheke kaine",
+          "script": "διαθήκη καινή",
+          "transliteration": "diatheke kaine",
+          "strong": "G1242",
+          "gloss": "new covenant",
+          "references": [
+            "Hebrews 8:8"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "torah-nomos",
+      "title": "Instruction on the Heart: torah to nomos",
+      "summary": "Jeremiah's singular 'torati' (my instruction, H8451) appears in the plural 'nomous mou' (G3551) in the LXX and Hebrews 8:10.",
+      "relationship_type": "textual_variant",
+      "keywords": [
+        "torah",
+        "law",
+        "nomos",
+        "heart"
+      ],
+      "passage_ids": [
+        "jer-31-31-34",
+        "ezek-36-26-27",
+        "heb-8-8-12"
+      ],
+      "steps": [
+        {
+          "role": "hebrew",
+          "term": "torah",
+          "script": "תּוֹרָה",
+          "transliteration": "torah",
+          "strong": "H8451",
+          "gloss": "instruction, teaching, law",
+          "references": [
+            "Jeremiah 31:33"
+          ]
+        },
+        {
+          "role": "septuagint",
+          "term": "nomos",
+          "script": "νόμος",
+          "transliteration": "nomos",
+          "strong": "G3551",
+          "gloss": "law, ordinances (plural in LXX)",
+          "references": [
+            "Jeremiah 38:33 LXX"
+          ]
+        },
+        {
+          "role": "new-testament",
+          "term": "nomos",
+          "script": "νόμος",
+          "transliteration": "nomos",
+          "strong": "G3551",
+          "gloss": "laws written upon mind and heart",
+          "references": [
+            "Hebrews 8:10"
+          ]
+        }
+      ]
+    }
+  ],
+  "rabbinic_notes": [
+    {
+      "id": "shabbat-31a",
+      "heading": "Shabbat 31a (Hillel's Summary of Torah)",
+      "citation": "Shabbat 31a",
+      "work": "Babylonian Talmud",
+      "edition": "Sefaria English",
+      "summary": "Hillel distils the entire Torah to its inward ethical core ('What is hateful to you, do not do to your fellow; the rest is commentary — go and learn').",
+      "sefaria_url": "https://www.sefaria.org/Shabbat.31a",
+      "links": [
+        {
+          "label": "Read on Sefaria",
+          "url": "https://www.sefaria.org/Shabbat.31a"
+        }
+      ],
+      "passage_ids": [
+        "jer-31-31-34"
+      ],
+      "topic_ids": [
+        "prophetic-promise"
+      ]
+    }
+  ],
+  "ancient_parallels": [
+    {
+      "id": "damascus-document",
+      "title": "Damascus Document (CD 6:19; 8:21)",
+      "citation": "CD 6:19",
+      "tradition": "Dead Sea Scrolls (Second Temple Judaism)",
+      "date_label": "c. 150–100 BCE",
+      "summary": "The Qumran community referred to themselves as those who entered 'the new covenant in the land of Damascus', drawing directly on Jeremiah 31:31.",
+      "explanation": "Shows that 'new covenant' language was actively debated across Second Temple Jewish movements prior to the New Testament.",
+      "source_url": "https://www.sefaria.org/Jeremiah.31",
+      "passage_ids": [
+        "jer-31-31-34",
+        "heb-8-8-12"
+      ],
+      "location_ids": [
+        "jerusalem"
+      ]
+    }
+  ],
+  "locations": [
+    {
+      "id": "anathoth",
+      "ancient_name": "Anathoth",
+      "modern_name": "Anata",
+      "country": "West Bank",
+      "latitude": 31.814,
+      "longitude": 35.263,
+      "pinned": true,
+      "identification": "Identified",
+      "role": "Jeremiah's priestly hometown northeast of Jerusalem.",
+      "passage_ids": [
+        "jer-31-31-34"
+      ]
+    },
+    {
+      "id": "jerusalem",
+      "ancient_name": "Jerusalem",
+      "modern_name": "Jerusalem",
+      "country": "Israel",
+      "latitude": 31.778,
+      "longitude": 35.235,
+      "pinned": true,
+      "identification": "Identified",
+      "role": "Covenant centre of Judah and focal point of Jeremiah's restoration oracles.",
+      "passage_ids": [
+        "jer-31-31-34",
+        "ezek-36-26-27",
+        "heb-8-8-12"
+      ]
+    }
+  ],
+  "bibliography": [
+    "American Standard Version (1901), Public Domain.",
+    "Babylonian Talmud, Shabbat 31a (Sefaria)."
+  ],
+  "content_hash": "sha256:66a54b4689a83bb9362837a31b0192bd8689dd82ebee19d0aa1ce722c024b054"
+}

@@ -1,0 +1,254 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://covenant-explorer.dev/schema/study.schema.json",
+  "title": "Covenant Explorer study",
+  "description": "One study file is one book or topic series. Scripture text, Strong's numbers, and rabbinic or ancient quotations must come from a named source. Do not invent them. User-interface prose in a study summary uses Australian English and spaced en dashes. Biblical quotations keep the spelling of the translation.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "title",
+    "series",
+    "studyNumber",
+    "edition",
+    "subtitle",
+    "language",
+    "scriptureTranslation",
+    "copyrightNotice",
+    "provenance",
+    "summary",
+    "topics",
+    "wordBridges",
+    "rabbinicVoices",
+    "ancientParallels",
+    "locations",
+    "bibliography"
+  ],
+  "properties": {
+    "$schema": { "type": "string" },
+    "id": { "type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
+    "title": { "type": "string", "minLength": 1 },
+    "series": { "type": "string" },
+    "studyNumber": { "type": "integer", "minimum": 1 },
+    "edition": { "type": "string" },
+    "subtitle": { "type": "string" },
+    "language": { "type": "string" },
+    "scriptureTranslation": { "type": "string", "minLength": 1 },
+    "copyrightNotice": { "type": "string", "minLength": 1 },
+    "provenance": { "type": "string", "minLength": 1 },
+    "summary": { "type": "string", "minLength": 1 },
+    "topics": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/topic" }
+    },
+    "wordBridges": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/wordBridge" }
+    },
+    "rabbinicVoices": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/voice" }
+    },
+    "ancientParallels": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/parallel" }
+    },
+    "locations": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/location" }
+    },
+    "bibliography": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
+    "topic": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "number", "title", "summary", "themes", "passages"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "number": { "type": "string", "pattern": "^[0-9]{2}$" },
+        "title": { "type": "string", "minLength": 1 },
+        "summary": { "type": "string" },
+        "themes": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "passages": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/passage" }
+        }
+      }
+    },
+    "passage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "topicId",
+        "reference",
+        "book",
+        "translation",
+        "title",
+        "lead",
+        "text",
+        "themes",
+        "locationIds",
+        "wordBridgeIds",
+        "rabbinicIds",
+        "parallelIds"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "topicId": { "$ref": "#/$defs/id" },
+        "reference": { "type": "string", "minLength": 1 },
+        "book": { "type": "string", "minLength": 1 },
+        "translation": { "type": "string", "minLength": 1 },
+        "title": { "type": "string", "minLength": 1 },
+        "lead": { "type": "string" },
+        "text": { "type": "string", "minLength": 1 },
+        "themes": { "type": "array", "items": { "type": "string" } },
+        "locationIds": { "type": "array", "items": { "$ref": "#/$defs/id" } },
+        "wordBridgeIds": { "type": "array", "items": { "$ref": "#/$defs/id" } },
+        "rabbinicIds": { "type": "array", "items": { "$ref": "#/$defs/id" } },
+        "parallelIds": { "type": "array", "items": { "$ref": "#/$defs/id" } }
+      }
+    },
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["role", "term", "script", "transliteration", "strong", "gloss", "references"],
+      "properties": {
+        "role": { "enum": ["hebrew", "septuagint", "new-testament"] },
+        "term": { "type": "string", "minLength": 1 },
+        "script": { "type": "string" },
+        "transliteration": { "type": "string", "minLength": 1 },
+        "strong": { "type": "string", "pattern": "^([HG][0-9]+[a-z]?)?$" },
+        "gloss": { "type": "string", "minLength": 1 },
+        "references": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+      }
+    },
+    "wordBridge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "summary", "keywords", "steps", "passageIds"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "title": { "type": "string", "minLength": 1 },
+        "summary": { "type": "string", "minLength": 1 },
+        "keywords": { "type": "array", "items": { "type": "string" } },
+        "steps": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/step" } },
+        "passageIds": { "type": "array", "items": { "$ref": "#/$defs/id" } }
+      }
+    },
+    "link": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "url"],
+      "properties": {
+        "label": { "type": "string", "minLength": 1 },
+        "url": { "type": "string", "pattern": "^https://www\\.sefaria\\.org/.+" }
+      }
+    },
+    "voice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "heading",
+        "citation",
+        "work",
+        "edition",
+        "summary",
+        "sefariaUrl",
+        "links",
+        "passageIds",
+        "topicIds"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "heading": { "type": "string", "minLength": 1 },
+        "citation": { "type": "string", "minLength": 1 },
+        "work": { "type": "string", "minLength": 1 },
+        "edition": { "type": "string", "minLength": 1 },
+        "summary": { "type": "string", "minLength": 1 },
+        "sefariaUrl": { "type": "string" },
+        "links": { "type": "array", "items": { "$ref": "#/$defs/link" } },
+        "passageIds": { "type": "array", "items": { "$ref": "#/$defs/id" } },
+        "topicIds": { "type": "array", "items": { "$ref": "#/$defs/id" } }
+      }
+    },
+    "parallel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title",
+        "citation",
+        "tradition",
+        "dateLabel",
+        "summary",
+        "explanation",
+        "sourceUrl",
+        "passageIds",
+        "locationIds"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "title": { "type": "string", "minLength": 1 },
+        "citation": { "type": "string", "minLength": 1 },
+        "tradition": { "type": "string", "minLength": 1 },
+        "dateLabel": { "type": "string", "minLength": 1 },
+        "summary": { "type": "string", "minLength": 1 },
+        "explanation": { "type": "string", "minLength": 1 },
+        "sourceUrl": { "type": "string", "pattern": "^https://.+" },
+        "passageIds": { "type": "array", "items": { "$ref": "#/$defs/id" } },
+        "locationIds": { "type": "array", "items": { "$ref": "#/$defs/id" } }
+      }
+    },
+    "location": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "ancientName",
+        "modernName",
+        "country",
+        "latitude",
+        "longitude",
+        "pinned",
+        "identification",
+        "role",
+        "passageIds"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "ancientName": { "type": "string", "minLength": 1 },
+        "modernName": { "type": "string", "minLength": 1 },
+        "country": { "type": "string", "minLength": 1 },
+        "latitude": { "type": ["number", "null"], "minimum": -90, "maximum": 90 },
+        "longitude": { "type": ["number", "null"], "minimum": -180, "maximum": 180 },
+        "pinned": { "type": "boolean" },
+        "identification": { "type": "string", "minLength": 1 },
+        "role": { "type": "string", "minLength": 1 },
+        "passageIds": { "type": "array", "items": { "$ref": "#/$defs/id" } }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "pinned": { "const": true } },
+            "required": ["pinned"]
+          },
+          "then": {
+            "properties": {
+              "latitude": { "type": "number" },
+              "longitude": { "type": "number" }
+            }
+          }
+        }
+      ]
+    }
+  }
+}
