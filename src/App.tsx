@@ -1,9 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type DragEvent, type ReactNode } from "react";
 import { BridgePanel } from "./components/BridgePanel";
 import { Footer } from "./components/Footer";
-import { Header } from "./components/Header";
+import { Header, type StudyChoice } from "./components/Header";
 import { ScripturePanel } from "./components/ScripturePanel";
 import { ScrollPanel } from "./components/ScrollPanel";
+import { ValidationPanel } from "./components/ValidationPanel";
 import { VoicePanel } from "./components/VoicePanel";
 
 const MapPanel = lazy(() => import("./components/MapPanel").then((mod) => ({ default: mod.MapPanel })));
@@ -15,6 +16,7 @@ import {
   ensurePassage,
   isExplorerHash,
   passagePool,
+  stateForIncomingStudy,
   stateFromHash,
   stateToHash,
   studyIdFromHash,
@@ -24,8 +26,8 @@ import {
   type ExplorerState,
   type LayerId,
 } from "./lib/explore";
-import { loadStudies } from "./lib/load";
-import { fetchStudyFromUrl, isAbortError, parseStudyPayload } from "./lib/osf";
+import { loadBundledStudy, studyCatalog } from "./lib/load";
+import { isAbortError, loadRemoteStudy, loadStudy, MAX_STUDY_BYTES, type StudyIssue } from "./lib/osf";
 import type { Study } from "./types";
 
 function useWideLayout(): boolean {
@@ -39,18 +41,33 @@ function useWideLayout(): boolean {
   return wide;
 }
 
+function rabbinicTitle(study: Study): string {
+  if ((study.origin === "remote" || study.origin === "local") && !study.rabbinicVerified) return copy.rabbisPlain;
+  return copy.rabbis;
+}
+
+function loadedNotice(study: Study, where: "external" | "local"): string {
+  const place = where === "local" ? "local" : "external";
+  const integrity =
+    study.integrity === "pin-verified"
+      ? "Integrity: pin verified."
+      : study.integrity === "self-consistent"
+        ? "Integrity: self-consistent."
+        : "Integrity: unverified. The content hash does not match the study.";
+  return `Loaded ${place} OSF v1 study: ${study.title}. ${integrity}`;
+}
+
 export function App() {
-  const builtInStudies = useMemo(() => loadStudies(), []);
-  const [studies, setStudies] = useState<Study[]>(builtInStudies);
-  const [activeStudyId, setActiveStudyId] = useState<string>(() => {
-    const requested = studyIdFromHash(window.location.hash);
-    if (requested && builtInStudies.some((item) => item.id === requested)) return requested;
-    return builtInStudies[0]?.id ?? "";
-  });
+  const catalog = useMemo(() => studyCatalog(), []);
+  const [studies, setStudies] = useState<Study[]>([]);
+  const [activeStudyId, setActiveStudyId] = useState("");
   const [loadNotice, setLoadNotice] = useState<string | null>(null);
   const [loadError, setLoadError] = useState(false);
+  const [issues, setIssues] = useState<StudyIssue[] | null>(null);
   const [dragging, setDragging] = useState(false);
   const [skipNonce, setSkipNonce] = useState(0);
+  const [holdHash, setHoldHash] = useState(() => new URLSearchParams(window.location.search).has("study"));
+  const [bootError, setBootError] = useState<string | null>(null);
 
   const study = useMemo(
     () => studies.find((item) => item.id === activeStudyId) ?? studies[0],
@@ -61,74 +78,108 @@ export function App() {
   const [theme, setTheme] = useState<"light" | "dark">(() =>
     document.documentElement.dataset.theme === "dark" ? "dark" : "light",
   );
-  const [state, setState] = useState<ExplorerState>(() =>
-    study ? stateFromHash(study, window.location.hash) : emptyState(),
-  );
+  const [state, setState] = useState<ExplorerState>(emptyState);
 
-  const activateStudy = useCallback((nextStudy: Study, notice?: string, failed = false) => {
+  const reportLoadFailure = useCallback((message: string, nextIssues: StudyIssue[] | null = null) => {
+    setLoadNotice(message);
+    setLoadError(true);
+    setIssues(nextIssues);
+  }, []);
+
+  const commitStudy = useCallback((nextStudy: Study, notice: string | null, requestedHash: string, preserveHash: boolean) => {
     setStudies((prev) => {
       const exists = prev.some((item) => item.id === nextStudy.id);
       return exists ? prev.map((item) => (item.id === nextStudy.id ? nextStudy : item)) : [...prev, nextStudy];
     });
     setActiveStudyId(nextStudy.id);
-    setState(stateFromHash(nextStudy, ""));
-    setLoadNotice(notice ?? null);
-    setLoadError(failed);
+    setState(stateForIncomingStudy(nextStudy, requestedHash, preserveHash));
+    setLoadNotice(notice);
+    setLoadError(nextStudy.integrity === "unverified");
+    setIssues(null);
   }, []);
 
-  const reportLoadFailure = useCallback((message: string) => {
-    setLoadNotice(message);
-    setLoadError(true);
-  }, []);
-
-  // Support ?study=<https-url> query parameter on load. A newer fetch cancels the one it replaces.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const remoteUrl = params.get("study");
-    if (!remoteUrl) return;
+    const pin = params.get("sha256");
+    const requestedHash = window.location.hash;
+    const requestedId = studyIdFromHash(requestedHash);
+    const initialId = requestedId && catalog.some((item) => item.id === requestedId) ? requestedId : catalog[0]?.id;
+    if (!initialId) {
+      setBootError("No study file is loaded from data/studies.");
+      return;
+    }
     const controller = new AbortController();
-    setLoadError(false);
-    setLoadNotice(`Loading OSF v1 study from ${remoteUrl}…`);
-    fetchStudyFromUrl(remoteUrl, controller.signal)
-      .then((loaded) => {
-        const unverified = loaded.integrity !== "verified";
-        const notice = unverified
-          ? `Loaded external OSF v1 study: ${loaded.title}. Integrity: unverified. The content hash does not match the study.`
-          : `Loaded external OSF v1 study: ${loaded.title}`;
-        activateStudy(loaded, notice, unverified);
-      })
-      .catch((err: unknown) => {
-        if (isAbortError(err)) return;
-        const msg = err instanceof Error ? err.message : String(err);
-        reportLoadFailure(`Could not load external study: ${msg}`);
-      });
-    return () => controller.abort();
-  }, [activateStudy, reportLoadFailure]);
+    let cancelled = false;
+
+    (async () => {
+      try {
+        const first = await loadBundledStudy(initialId);
+        if (cancelled) return;
+        setStudies([first]);
+        setActiveStudyId(first.id);
+        if (!remoteUrl) {
+          setState(stateForIncomingStudy(first, requestedHash, true));
+          setHoldHash(false);
+          return;
+        }
+        setState(stateForIncomingStudy(first, "", false));
+        setLoadError(false);
+        setLoadNotice(`Loading OSF v1 study from ${remoteUrl}…`);
+        const result = await loadRemoteStudy(remoteUrl, pin, controller.signal);
+        if (cancelled) return;
+        if (!result.ok) {
+          reportLoadFailure(result.banner, result.issues);
+          setHoldHash(false);
+          return;
+        }
+        commitStudy(result.study, loadedNotice(result.study, "external"), requestedHash, true);
+        setHoldHash(false);
+      } catch (err) {
+        if (cancelled || isAbortError(err)) return;
+        const message = err instanceof Error ? err.message : String(err);
+        setBootError(message);
+        reportLoadFailure(`Could not load external study: ${message}`);
+        setHoldHash(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [catalog, commitStudy, reportLoadFailure]);
 
   const handleLoadFile = useCallback(
     (file: File) => {
+      if (file.size > MAX_STUDY_BYTES) {
+        reportLoadFailure("This study exceeds the 5 MB safety limit.", [
+          {
+            pointer: "/",
+            message: "This study exceeds the 5 MB safety limit.",
+            line: null,
+            column: null,
+            expected: String(MAX_STUDY_BYTES),
+          },
+        ]);
+        return;
+      }
       file
         .text()
-        .then((text) => {
-          let payload: unknown;
-          try {
-            payload = JSON.parse(text);
-          } catch {
-            throw new Error(`Malformed OSF payload: ${file.name} is not JSON.`);
+        .then((text) => loadStudy(text, "local"))
+        .then((result) => {
+          if (!result.ok) {
+            reportLoadFailure(`Could not load ${file.name}: ${result.banner}`, result.issues);
+            return;
           }
-          const parsed = parseStudyPayload(payload);
-          const unverified = parsed.integrity !== "verified";
-          const notice = unverified
-            ? `Loaded local OSF v1 study: ${parsed.title}. Integrity: unverified. The content hash does not match the study.`
-            : `Loaded local OSF v1 study: ${parsed.title}`;
-          activateStudy(parsed, notice, unverified);
+          commitStudy(result.study, loadedNotice(result.study, "local"), "", false);
         })
         .catch((err: unknown) => {
           const msg = err instanceof Error ? err.message : String(err);
           reportLoadFailure(`Could not load ${file.name}: ${msg}`);
         });
     },
-    [activateStudy, reportLoadFailure],
+    [commitStudy, reportLoadFailure],
   );
 
   const onDragOver = (event: DragEvent<HTMLDivElement>) => {
@@ -153,16 +204,21 @@ export function App() {
   }, [theme]);
 
   useEffect(() => {
-    if (!study) return;
+    if (holdHash || !study) return;
     const next = stateToHash(state, study.id);
-    const current = window.location.hash || "#";
-    if (current !== next) {
-      window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}${next}`);
+    const url = new URL(window.location.href);
+    if (study.origin !== "remote") {
+      url.searchParams.delete("study");
+      url.searchParams.delete("sha256");
     }
+    url.hash = next === "#" ? "" : next;
+    const nextHref = `${url.pathname}${url.search}${url.hash}`;
+    const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (current !== nextHref) window.history.replaceState(null, "", nextHref);
     const passage = study.topics.flatMap((topic) => topic.passages).find((item) => item.id === state.passageId);
     const brandedName = `${copy.appName} – ${copy.appSubtitle}`;
     document.title = passage ? `${passage.reference} · ${brandedName}` : brandedName;
-  }, [state, study]);
+  }, [state, study, holdHash]);
 
   useEffect(() => {
     if (!study) return;
@@ -184,6 +240,11 @@ export function App() {
     if (target instanceof HTMLElement) target.focus();
   }, [skipNonce]);
 
+  const skipToPassage = useCallback(() => {
+    setState((prev) => (prev.layer === "scripture" ? prev : { ...prev, layer: "scripture" }));
+    setSkipNonce((nonce) => nonce + 1);
+  }, []);
+
   const books = useMemo(() => {
     if (!study) return [];
     const seen = new Set<string>();
@@ -196,6 +257,19 @@ export function App() {
     }
     return list;
   }, [study]);
+
+  const choices = useMemo<StudyChoice[]>(() => {
+    const extras = studies.filter((item) => item.origin && item.origin !== "builtin");
+    return [
+      ...catalog.map((item) => ({ id: item.id, studyNumber: item.studyNumber, title: item.title })),
+      ...extras.map((item) => ({
+        id: item.id,
+        studyNumber: item.studyNumber,
+        title: item.title,
+        sourceHost: item.sourceHost,
+      })),
+    ];
+  }, [catalog, studies]);
 
   const selectTopic = useCallback(
     (topicId: string) => {
@@ -256,12 +330,31 @@ export function App() {
     [study],
   );
 
+  const onSelectStudy = useCallback(
+    (id: string) => {
+      const picked = studies.find((item) => item.id === id);
+      if (picked) {
+        commitStudy(picked, null, "", false);
+        return;
+      }
+      setLoadError(false);
+      setLoadNotice("Loading study…");
+      loadBundledStudy(id)
+        .then((loaded) => commitStudy(loaded, null, "", false))
+        .catch((err: unknown) => {
+          const message = err instanceof Error ? err.message : String(err);
+          reportLoadFailure(message);
+        });
+    },
+    [studies, commitStudy, reportLoadFailure],
+  );
+
   if (!study) {
     return (
       <main className="missing">
         <h1>{copy.appName}</h1>
         <p>{copy.appSubtitle}</p>
-        <p>No study file is loaded from data/studies.</p>
+        <p>{bootError ?? copy.loadingStudy}</p>
       </main>
     );
   }
@@ -284,11 +377,7 @@ export function App() {
         : `Chapter – ${topic?.title ?? study.title}`;
 
   const setLayer = (layer: LayerId) => setState((prev) => ({ ...prev, layer }));
-
-  const skipToPassage = useCallback(() => {
-    setState((prev) => (prev.layer === "scripture" ? prev : { ...prev, layer: "scripture" }));
-    setSkipNonce((nonce) => nonce + 1);
-  }, []);
+  const rabbisLabel = rabbinicTitle(study);
 
   return (
     <div
@@ -299,20 +388,13 @@ export function App() {
     >
       <Header
         study={study}
-        studies={studies}
+        choices={choices}
+        shareHash={stateToHash(state, study.id)}
         query={state.query}
         book={state.book}
         books={books}
         theme={theme}
-        onSelectStudy={(id) => {
-          const picked = studies.find((item) => item.id === id);
-          if (picked) {
-            setActiveStudyId(picked.id);
-            setState(stateFromHash(picked, ""));
-            setLoadNotice(null);
-            setLoadError(false);
-          }
-        }}
+        onSelectStudy={onSelectStudy}
         onLoadFile={handleLoadFile}
         onQuery={(query) => setState((prev) => ensurePassage(study, { ...prev, query, book: null, locationId: null }))}
         onBook={(book) =>
@@ -331,12 +413,14 @@ export function App() {
             onClick={() => {
               setLoadNotice(null);
               setLoadError(false);
+              setIssues(null);
             }}
           >
             Dismiss
           </button>
         </div>
       ) : null}
+      {issues?.length ? <ValidationPanel issues={issues} /> : null}
       <div className="workspace">
         <nav className="chapters" aria-label={copy.chapters}>
           <p className="kicker">{copy.chapters}</p>
@@ -419,7 +503,7 @@ export function App() {
             <Panel id="words" title={copy.words} active={wide || state.layer === "words"} count={bridges.length}>
               <BridgePanel study={study} bridges={bridges} contextual={chapterBridges} onPassage={openPassage} />
             </Panel>
-            <Panel id="rabbis" title={copy.rabbis} active={wide || state.layer === "rabbis"} count={voices.length}>
+            <Panel id="rabbis" title={rabbisLabel} active={wide || state.layer === "rabbis"} count={voices.length}>
               <VoicePanel study={study} voices={voices} onPassage={openPassage} />
             </Panel>
             <Panel id="scrolls" title={copy.scrolls} active={wide || state.layer === "scrolls"} count={parallels.length}>

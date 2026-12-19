@@ -258,12 +258,28 @@ export function stateToHash(state: ExplorerState, studyId?: string | null): stri
   return value ? `#${value}` : "#";
 }
 
+/**
+ * State to commit after a study has normalised.
+ * Remote loads keep the requested fragment. A local file or a study switch starts clean.
+ */
+export function stateForIncomingStudy(study: Study, requestedHash: string, preserveHash: boolean): ExplorerState {
+  return stateFromHash(study, preserveHash ? requestedHash : "");
+}
+
 export function stateFromHash(study: Study, hash: string): ExplorerState {
   const params = new URLSearchParams(hash.replace(/^#/, ""));
   const firstTopic = study.topics[0];
+  const requestedPassage = params.get("passage");
+  const passage = requestedPassage ? allPassages(study).find((item) => item.id === requestedPassage) : undefined;
+  const topicParam = params.get("topic");
+  const topicHasPassage = Boolean(
+    passage &&
+      topicParam &&
+      study.topics.some((topic) => topic.id === topicParam && topic.passages.some((item) => item.id === passage.id)),
+  );
   const state: ExplorerState = {
-    topicId: params.get("topic") || firstTopic?.id || null,
-    passageId: params.get("passage") || firstTopic?.passages[0]?.id || null,
+    topicId: topicHasPassage ? topicParam : passage?.topicId || topicParam || firstTopic?.id || null,
+    passageId: requestedPassage || firstTopic?.passages[0]?.id || null,
     query: params.get("q") ?? "",
     book: params.get("book"),
     locationId: params.get("place"),

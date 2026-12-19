@@ -18,9 +18,16 @@ This repository is a Scripture and Second Temple study app. It is not a Kaspa bl
 | **[open-bible-magazine-builder](https://github.com/tinashesydney/open-bible-magazine-builder)** | Compiles Markdown studies into print-ready A4 PDFs and exports OSF v1 JSON |
 | **[covenant-explorer](https://github.com/tinashesydney/covenant-explorer)** (this repo) | Interactive OSF v1 study explorer with multi-study switching, URL loader, and drag-and-drop |
 
+## What's New in v2.3
+
+- **Imports fail closed.** A non-OSF file, including `package.json`, no longer blanks the workspace. One loader validates the document and reports JSON Pointer, line, and column before any state is committed. An error boundary can reload the built-in studies.
+- **RFC 8785 content hashes.** TypeScript and a JCS implementation agree on SHA-256 for the bundled studies and for the edge-case numbers and keys. A `sha256` pin on a study link is checked, and the badge says self-consistent or pin verified.
+- **Smaller entry.** Built-in studies load on demand. The Netlify Vite plugin is gone, and `npm audit` at moderate or above is clean.
+- **Export & Cite.** Download the OSF file, copy a shareable link, or cite it as CSL-JSON, BibTeX, or Markdown.
+
 ## What's New in v2.2
 
-- **Honest integrity and evidence.** OSF imports are checked against the OSF v1 schema and the canonical SHA-256 `content_hash`. The footer shows Integrity (hash verified or unverified) separately from each evidence dimension. A study is not labelled verified when evidence is missing, `not_checked`, or failed.
+- **Honest integrity and evidence.** OSF imports are checked against the OSF v1 schema and the canonical SHA-256 `content_hash`. The footer shows Integrity (self-consistent, pin verified, or unverified) separately from each evidence dimension. A study is not labelled verified when evidence is missing, `not_checked`, or failed.
 - **The selection survives a reload.** The active study and passage stay in the URL, so Davidic Covenant → Luke 1:32-33 is still there after a refresh. Skip to the passage moves focus without changing the passage. A newer `?study=` fetch cancels the one it replaces.
 - **Word studies and the book filter.** Direct word-study links stay on the passage; other links from the same chapter sit under “Elsewhere in this chapter”. The book menu matches `passage.book` exactly, so Galatians does not return Genesis.
 - **Hebrew and Greek.** Original-language lemmas are isolated for bidirectional text, and search ignores Hebrew niqqud, cantillation, and Greek combining marks.

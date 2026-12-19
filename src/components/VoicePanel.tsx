@@ -1,6 +1,7 @@
 import { copy } from "../copy";
 import type { RabbinicVoice, Study } from "../types";
 import { PassageChips } from "./BridgePanel";
+import { OutboundLink } from "./OutboundLink";
 
 interface VoicePanelProps {
   study: Study;
@@ -14,7 +15,7 @@ export function VoicePanel({ study, voices, onPassage }: VoicePanelProps) {
   return (
     <div className="card-stack">
       {voices.map((voice) => {
-        const href = voice.links[0]?.url || voice.sefariaUrl;
+        const href = voice.links.find((link) => link.url.trim())?.url || voice.sefariaUrl;
         return (
           <article key={voice.id} className="card" data-voice-id={voice.id}>
             <p className="kicker">{voice.work}</p>
@@ -22,11 +23,7 @@ export function VoicePanel({ study, voices, onPassage }: VoicePanelProps) {
             <p className="citation">{voice.citation}</p>
             <p className="prose">{voice.summary}</p>
             <p className="edition">{voice.edition}</p>
-            {href ? (
-              <a href={href} target="_blank" rel="noreferrer">
-                {copy.openSefaria}
-              </a>
-            ) : null}
+            <OutboundLink href={href} label={copy.openSefaria} />
             <PassageChips study={study} ids={voice.passageIds} onPassage={onPassage} />
           </article>
         );

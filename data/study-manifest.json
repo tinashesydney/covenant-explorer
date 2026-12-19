@@ -1,0 +1,26 @@
+[
+  {
+    "id": "abrahamic-covenant",
+    "title": "The Abrahamic Covenant",
+    "studyNumber": 1,
+    "file": "abrahamic-covenant.osf.json"
+  },
+  {
+    "id": "davidic-covenant",
+    "title": "The Davidic Covenant",
+    "studyNumber": 2,
+    "file": "davidic-covenant.osf.json"
+  },
+  {
+    "id": "new-covenant-jeremiah-hebrews",
+    "title": "The New Covenant in Jeremiah 31 & Hebrews 8",
+    "studyNumber": 3,
+    "file": "new-covenant-jeremiah-hebrews.osf.json"
+  },
+  {
+    "id": "solomon-4-prosperity",
+    "title": "Prosperity and Abundance",
+    "studyNumber": 4,
+    "file": "solomon-4-prosperity.json"
+  }
+]

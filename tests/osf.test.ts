@@ -1,14 +1,14 @@
 import { expect, test } from "vitest";
-import { loadStudies } from "../src/lib/load";
 import { parseStudyPayload, RELATIONSHIP_LABELS, validateStudyUrl } from "../src/lib/osf";
+import { readBundledStudies } from "./bundled-studies";
 
 test("loads all 4 built-in OSF v1 studies with relationship labels", () => {
-  const studies = loadStudies();
+  const studies = readBundledStudies();
   expect(studies.length).toBe(4);
   for (const study of studies) {
     expect(study.osfVersion).toBe("1.0");
     expect(study.contentHash).toMatch(/^sha256:[0-9a-f]{64}$/);
-    expect(study.integrity).toBe("verified");
+    expect(study.integrity).toBe("self-consistent");
     expect(study.topics.length).toBeGreaterThan(0);
     for (const wb of study.wordBridges) {
       expect(RELATIONSHIP_LABELS[wb.relationshipType]).toBeTruthy();
