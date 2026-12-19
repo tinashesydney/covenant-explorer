@@ -38,7 +38,11 @@ export function evidenceTone(study: Study): EvidenceTone {
 }
 
 export function evidenceHeadline(study: Study): string {
-  switch (evidenceTone(study)) {
+  const tone = evidenceTone(study);
+  if ((study.origin === "remote" || study.origin === "local") && tone === "checked") {
+    return "Evidence: claimed by file";
+  }
+  switch (tone) {
     case "missing":
       return "Evidence: missing";
     case "failed":

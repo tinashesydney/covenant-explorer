@@ -14,9 +14,10 @@ import "@fontsource/noto-serif-hebrew/hebrew-400.css";
 import "@fontsource/noto-serif-hebrew/hebrew-700.css";
 import { App } from "./App";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { readLocalStorage, THEME_STORAGE_KEY } from "./lib/safe-browser";
 import "./styles.css";
 
-const stored = localStorage.getItem("covenant-explorer-theme");
+const stored = readLocalStorage(THEME_STORAGE_KEY);
 const theme =
   stored === "light" || stored === "dark"
     ? stored

@@ -32,6 +32,17 @@ const cases: Array<[string, boolean]> = [
   ["https://[::ffff:127.0.0.1]/study.osf.json", false],
   ["https://[::ffff:10.1.2.3]/study.osf.json", false],
   ["https://[::ffff:192.168.0.1]/study.osf.json", false],
+  ["https://100.63.255.255/study.osf.json", true],
+  ["https://100.128.0.1/study.osf.json", true],
+  ["https://100.64.0.0/study.osf.json", false],
+  ["https://100.64.0.1/study.osf.json", false],
+  ["https://100.127.255.255/study.osf.json", false],
+  ["https://[::]/study.osf.json", false],
+  ["https://[::ffff:100.64.1.1]/study.osf.json", false],
+  ["https://intranet/study.osf.json", false],
+  ["https://files.internal/study.osf.json", false],
+  ["https://nas.lan/study.osf.json", false],
+  ["https://printer.lan/study.osf.json", false],
 ];
 
 test("study URLs allow public digit-leading names and block private ranges", () => {

@@ -1,24 +1,11 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { copy } from "../copy";
 import { citeBibtex, citeCsl, citeMarkdown, downloadName, shareableStudyUrl } from "../lib/cite";
+import { copyText } from "../lib/clipboard";
 import { rememberedStudySource } from "../lib/osf";
 import type { Study } from "../types";
 
-async function copyText(value: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(value);
-    return true;
-  } catch {
-    const area = document.createElement("textarea");
-    area.value = value;
-    area.setAttribute("readonly", "true");
-    document.body.append(area);
-    area.select();
-    const ok = document.execCommand("copy");
-    area.remove();
-    return ok;
-  }
-}
+export const REVOKE_OBJECT_URL_DELAY_MS = 1000;
 
 function downloadOsf(study: Study): void {
   const text = rememberedStudySource(study.id) ?? "";
@@ -27,20 +14,35 @@ function downloadOsf(study: Study): void {
   const link = document.createElement("a");
   link.href = url;
   link.download = downloadName(study);
+  link.rel = "noopener";
+  document.body.append(link);
   link.click();
-  URL.revokeObjectURL(url);
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), REVOKE_OBJECT_URL_DELAY_MS);
 }
 
 export function ExportCiteMenu({ study, hash }: { study: Study; hash: string }) {
   const [open, setOpen] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState("");
   const menuId = useId();
+  const localNoteId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const localFile = study.origin === "local";
+
+  const close = (message?: string) => {
+    if (message) setNotice(message);
+    setOpen(false);
+    triggerRef.current?.focus();
+  };
 
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      setOpen(false);
+      triggerRef.current?.focus();
     };
     const onPointer = (event: PointerEvent) => {
       if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
@@ -55,77 +57,81 @@ export function ExportCiteMenu({ study, hash }: { study: Study; hash: string }) 
 
   const share = () => shareableStudyUrl(window.location.href, study, hash);
 
-  const flash = (message: string) => {
-    setNotice(message);
-    setOpen(false);
-  };
-
   return (
     <div className="export-menu" ref={rootRef}>
       <button
+        ref={triggerRef}
         type="button"
         className="theme-toggle"
         aria-expanded={open}
         aria-controls={menuId}
-        aria-haspopup="menu"
         onClick={() => {
-          setNotice(null);
+          setNotice("");
           setOpen((current) => !current);
         }}
       >
         {copy.exportCite}
       </button>
       {open ? (
-        <div className="export-menu-pop" id={menuId} role="menu" aria-label={copy.exportCite}>
+        <div className="export-menu-pop" id={menuId}>
           <button
             type="button"
-            role="menuitem"
             onClick={() => {
               downloadOsf(study);
-              flash(copy.downloadedOsf);
+              close(copy.downloadedOsf);
             }}
           >
             {copy.downloadOsf}
           </button>
+          {localFile ? (
+            <p id={localNoteId} className="export-local-note">
+              {copy.localShareNote}
+            </p>
+          ) : null}
           <button
             type="button"
-            role="menuitem"
+            disabled={localFile}
+            aria-describedby={localFile ? localNoteId : undefined}
             onClick={() => {
-              void copyText(share()).then((ok) => flash(ok ? copy.linkCopied : copy.copyFailed));
+              const url = share();
+              if (!url) {
+                close(copy.localShareNote);
+                return;
+              }
+              void copyText(url).then((ok) => close(ok ? copy.linkCopied : copy.copyFailed));
             }}
           >
             {copy.copyLink}
           </button>
           <button
             type="button"
-            role="menuitem"
             onClick={() => {
-              void copyText(citeCsl(study, share())).then((ok) => flash(ok ? copy.citationCopied : copy.copyFailed));
+              void copyText(citeCsl(study, share())).then((ok) => close(ok ? copy.citationCopied : copy.copyFailed));
             }}
           >
             {copy.citeCsl}
           </button>
           <button
             type="button"
-            role="menuitem"
             onClick={() => {
-              void copyText(citeBibtex(study, share())).then((ok) => flash(ok ? copy.citationCopied : copy.copyFailed));
+              void copyText(citeBibtex(study, share())).then((ok) => close(ok ? copy.citationCopied : copy.copyFailed));
             }}
           >
             {copy.citeBibtex}
           </button>
           <button
             type="button"
-            role="menuitem"
             onClick={() => {
-              void copyText(citeMarkdown(study, share())).then((ok) => flash(ok ? copy.citationCopied : copy.copyFailed));
+              void copyText(citeMarkdown(study, share())).then((ok) => close(ok ? copy.citationCopied : copy.copyFailed));
             }}
           >
             {copy.citeMarkdown}
           </button>
         </div>
       ) : null}
-      {notice ? <p className="export-notice">{notice}</p> : null}
+      <p className={`export-notice${notice ? "" : " is-empty"}`} role="status">
+        {notice}
+      </p>
     </div>
   );
 }

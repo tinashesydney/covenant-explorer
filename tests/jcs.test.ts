@@ -23,10 +23,10 @@ const vectors: Array<{ name: string; value: unknown; canonical: string; sha256: 
     sha256: "5b33e02f2c5103a05d32f6ba9cb058294452bfbf393967f68bb30c1bdcbbab22",
   },
   {
-    name: "1e16",
-    value: 1e16,
-    canonical: "10000000000000000",
-    sha256: "139eb393675707818651f879828a526159209ca3ad3b2f94f9f8ec8c4fb5e610",
+    name: "max safe integer",
+    value: 9007199254740991,
+    canonical: "9007199254740991",
+    sha256: "f40b423c2dd95ff2b2f027e22208f438cf7242862e5e746860e697308c9add26",
   },
   {
     name: "numeric-like keys",
@@ -42,9 +42,9 @@ const vectors: Array<{ name: string; value: unknown; canonical: string; sha256: 
   },
   {
     name: "mixed edge cases",
-    value: { "2": 1e16, "10": -0, "\uFFFD": 1e-7, "\u{1F3B5}": 32 },
-    canonical: '{"10":0,"2":10000000000000000,"\u{1F3B5}":32,"\uFFFD":1e-7}',
-    sha256: "6dbea87c0712e96394cf8be77ddf09371d58c54465e63f892606cf77b4fa9849",
+    value: { "2": 9007199254740991, "10": -0, "\uFFFD": 1e-7, "\u{1F3B5}": 32 },
+    canonical: '{"10":0,"2":9007199254740991,"\u{1F3B5}":32,"\uFFFD":1e-7}',
+    sha256: "ffb333049e67121a2fa7c67ce708ef054be51086d1bab78cfafb8ad2d8db9104",
   },
 ];
 
@@ -69,11 +69,20 @@ test("RFC 8785 vectors match hardcoded canonical JSON and SHA-256 digests", () =
   }
 });
 
-test("RFC 8785 rejects non-finite numbers and lone surrogates", () => {
+test("RFC 8785 rejects non-finite numbers, unsafe integers, and lone surrogates", () => {
   expect(() => canonicalize(Number.NaN)).toThrow(/non-finite/);
   expect(() => canonicalize({ n: Number.POSITIVE_INFINITY })).toThrow(/non-finite/);
+  expect(() => canonicalize(1e16)).toThrow(/unsafe integer/);
+  expect(() => canonicalize(Number.MAX_SAFE_INTEGER + 1)).toThrow(/unsafe integer/);
   expect(() => canonicalize("\uD800")).toThrow(/lone surrogate/);
   expect(() => canonicalize({ "\uDFFF": 1 })).toThrow(/lone surrogate/);
+});
+
+test("a top-level __proto__ key is included in the content hash", () => {
+  const withProto = JSON.parse('{"__proto__":{"admin":true},"id":"x","osf_version":"1.0"}') as Record<string, unknown>;
+  const plain = JSON.parse('{"id":"x","osf_version":"1.0"}') as Record<string, unknown>;
+  expect(Object.hasOwn(withProto, "__proto__")).toBe(true);
+  expect(canonicalContentHash(withProto)).not.toBe(canonicalContentHash(plain));
 });
 
 test("bundled studies match hardcoded RFC 8785 content hashes", () => {

@@ -26,12 +26,16 @@ export function bundledStudyUrl(file: string): string {
 }
 
 /** Fetch one built-in study. The JSON stays out of the entry chunk. */
-export async function loadBundledStudy(id: string): Promise<Study> {
+export async function loadBundledStudy(id: string, signal?: AbortSignal): Promise<Study> {
   const item = studyCatalog().find((entry) => entry.id === id);
   if (!item) throw new Error(`Unknown built-in study ${id}.`);
-  const response = await fetch(bundledStudyUrl(item.file));
+  const response = await fetch(bundledStudyUrl(item.file), {
+    signal,
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+  });
   if (!response.ok) throw new Error(`Could not load ${item.title} (${response.status}).`);
-  const text = await readResponseTextCapped(response);
+  const text = await readResponseTextCapped(response, signal);
   const result = await loadStudy(text, "builtin");
   if (!result.ok) throw new Error(result.banner);
   return result.study;

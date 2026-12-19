@@ -25,6 +25,7 @@ interface HeaderProps {
   onBook: (book: string) => void;
   onTheme: () => void;
   onSkip: () => void;
+  searchStatus: string;
 }
 
 export function Header({
@@ -41,6 +42,7 @@ export function Header({
   onBook,
   onTheme,
   onSkip,
+  searchStatus,
 }: HeaderProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -91,7 +93,11 @@ export function Header({
               placeholder={copy.searchPlaceholder}
               onChange={(event) => onQuery(event.target.value)}
               autoComplete="off"
+              aria-describedby="search-count"
             />
+            <p id="search-count" className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">
+              {searchStatus}
+            </p>
           </form>
           <label className="book-pick">
             <span>{copy.bookLabel}</span>
@@ -112,7 +118,7 @@ export function Header({
             ref={fileInputRef}
             type="file"
             accept=".json,.osf.json,application/json"
-            style={{ display: "none" }}
+            className="file-input"
             onChange={(event) => {
               const file = event.target.files?.[0];
               if (file) onLoadFile(file);

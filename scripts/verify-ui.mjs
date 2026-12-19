@@ -29,6 +29,13 @@ async function main() {
 
   await page.goto(base, { waitUntil: "domcontentloaded" });
   await page.locator("#reading").waitFor();
+  const defaultReading = await page.locator("#reading").innerText();
+  expect(defaultReading.trim().length > 40, "Default study did not render a passage");
+  expect(await page.locator(".chapters button").count(), "Default study has no chapters");
+
+  const solomon = new URL("#study=solomon-4-prosperity", base).href;
+  await page.goto(solomon, { waitUntil: "domcontentloaded" });
+  await page.locator("#reading").waitFor();
   await page.locator(".leaflet-container").waitFor();
   await page.waitForFunction(
     () => [...document.querySelectorAll(".leaflet-overlay-pane path")].some((path) => (path.getAttribute("d") || "").length > 40),
@@ -81,7 +88,7 @@ async function main() {
   await page.getByRole("button", { name: "Use the light palette" }).click();
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(base, { waitUntil: "domcontentloaded" });
+  await page.goto(solomon, { waitUntil: "domcontentloaded" });
   await page.locator("#reading").waitFor();
   await page.screenshot({ path: path.join(images, "workspace-mobile.png") });
   await page.getByRole("tab", { name: /Words/ }).click();

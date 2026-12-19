@@ -175,7 +175,16 @@ export function MapPanel({ study, emphasis, activeId, visible, theme, onPlace, o
   useEffect(() => {
     const node = frameRef.current;
     if (!node || mapRef.current) return;
-    const map = L.map(node, { scrollWheelZoom: false, minZoom: 2, maxZoom: 8, worldCopyJump: true });
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const map = L.map(node, {
+      scrollWheelZoom: false,
+      minZoom: 2,
+      maxZoom: 8,
+      worldCopyJump: true,
+      fadeAnimation: !reduceMotion,
+      zoomAnimation: !reduceMotion,
+      markerZoomAnimation: !reduceMotion,
+    });
     map.setView([31.7, 35.6], 5);
     map.attributionControl.setPrefix("Leaflet");
     map.attributionControl.addAttribution("Made with Natural Earth 1:10m");
@@ -201,8 +210,8 @@ export function MapPanel({ study, emphasis, activeId, visible, theme, onPlace, o
     let cancelled = false;
     const base = import.meta.env.BASE_URL;
     Promise.all([
-      fetch(`${base}geo/ane_10m_land.geojson`).then(readGeoJson),
-      fetch(`${base}geo/ane_10m_waters.geojson`).then(readGeoJson),
+      fetch(`${base}geo/ane_10m_land.geojson`, { credentials: "omit", referrerPolicy: "no-referrer" }).then(readGeoJson),
+      fetch(`${base}geo/ane_10m_waters.geojson`, { credentials: "omit", referrerPolicy: "no-referrer" }).then(readGeoJson),
     ])
       .then(([landData, waterData]) => {
         if (cancelled || !mapRef.current) return;
@@ -284,18 +293,20 @@ export function MapPanel({ study, emphasis, activeId, visible, theme, onPlace, o
       const pins = study.locations.filter(
         (location) => location.pinned && location.latitude != null && location.longitude != null,
       );
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       if (!fittedRef.current && pins.length) {
         map.fitBounds(
           pins.map((location) => [location.latitude as number, location.longitude as number]),
-          { padding: [24, 24] },
+          { padding: [24, 24], animate: !reduce },
         );
         fittedRef.current = true;
       }
       if (!activeId) return;
       const place = study.locations.find((location) => location.id === activeId);
       if (!place?.pinned || place.latitude == null || place.longitude == null) return;
-      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      map.flyTo([place.latitude, place.longitude], Math.max(map.getZoom(), 6), { duration: reduce ? 0 : 0.55 });
+      const zoom = Math.max(map.getZoom(), 6);
+      if (reduce) map.setView([place.latitude, place.longitude], zoom, { animate: false });
+      else map.flyTo([place.latitude, place.longitude], zoom, { duration: 0.55 });
     });
     return () => window.cancelAnimationFrame(frame);
   }, [visible, activeId, study]);
