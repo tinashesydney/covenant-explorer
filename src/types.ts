@@ -115,6 +115,8 @@ export interface Study {
   origin?: StudyOrigin;
   sourceUrl?: string;
   sourceHost?: string;
+  /** True when the study bytes were carried in `#osf-gz=`. */
+  embedded?: boolean;
   /** External studies use the verified rabbinic label only when evidence is fully checked. */
   rabbinicVerified?: boolean;
   osfVersion?: string;

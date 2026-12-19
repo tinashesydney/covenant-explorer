@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { copy } from "../copy";
-import { citeBibtex, citeCsl, citeMarkdown, downloadName, shareableStudyUrl } from "../lib/cite";
+import { citeBibtex, citeCsl, citeMarkdown, downloadName, shareBlockReason, shareableStudyUrl } from "../lib/cite";
 import { copyText } from "../lib/clipboard";
 import { rememberedStudySource } from "../lib/osf";
 import type { Study } from "../types";
@@ -28,7 +28,8 @@ export function ExportCiteMenu({ study, hash }: { study: Study; hash: string }) 
   const localNoteId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const localFile = study.origin === "local";
+  const shareNote = shareBlockReason(study);
+  const sharingDisabled = shareNote !== null;
 
   const close = (message?: string) => {
     if (message) setNotice(message);
@@ -83,19 +84,19 @@ export function ExportCiteMenu({ study, hash }: { study: Study; hash: string }) 
           >
             {copy.downloadOsf}
           </button>
-          {localFile ? (
+          {shareNote ? (
             <p id={localNoteId} className="export-local-note">
-              {copy.localShareNote}
+              {shareNote}
             </p>
           ) : null}
           <button
             type="button"
-            disabled={localFile}
-            aria-describedby={localFile ? localNoteId : undefined}
+            disabled={sharingDisabled}
+            aria-describedby={sharingDisabled ? localNoteId : undefined}
             onClick={() => {
               const url = share();
               if (!url) {
-                close(copy.localShareNote);
+                close(shareNote ?? copy.localShareNote);
                 return;
               }
               void copyText(url).then((ok) => close(ok ? copy.linkCopied : copy.copyFailed));
@@ -129,7 +130,7 @@ export function ExportCiteMenu({ study, hash }: { study: Study; hash: string }) 
           </button>
         </div>
       ) : null}
-      <p className={`export-notice${notice ? "" : " is-empty"}`} role="status">
+      <p className={`export-notice${notice ? "" : " is-empty"}`} role="status" aria-live="polite" aria-atomic="true">
         {notice}
       </p>
     </div>

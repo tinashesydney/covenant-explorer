@@ -18,6 +18,13 @@ This repository is a Scripture and Second Temple study app. It is not a Kaspa bl
 | **[open-bible-magazine-builder](https://github.com/tinashesydney/open-bible-magazine-builder)** | Compiles Markdown studies into print-ready A4 PDFs and exports OSF v1 JSON |
 | **[covenant-explorer](https://github.com/tinashesydney/covenant-explorer)** (this repo) | Interactive OSF v1 study explorer with multi-study switching, URL loader, and drag-and-drop |
 
+## What's New in v2.5
+
+- **Semantic checks before a study opens.** Duplicate ids in a collection (SV604) and references that point at the wrong collection (SV603) are rejected, with every JSON pointer, before passages can collapse. Passages that truly have no topic still open under Unassigned. Integers outside ±(2^53 − 1) are rejected (SV605). Text that is not Unicode NFC is warned about and still opens.
+- **Share links that survive a reload.** A study whose content hash is missing or was not recomputed after an edit cannot be shared. Passage, search, and the active layer stay in a stable URL, including a gzip study carried in `#osf-gz=`. Copying the link is announced, and Escape returns focus to the button that opened the menu.
+- **One passage search per query.** Changing layer reuses the passage pool. Compact screens use a real tab list; desktop panes stay regions. Nested JSON deeper than 32 levels, and gzip that expands past 5 MB, are refused before the page freezes.
+- **Author diagnostics.** Validation rows explain the failure in plain language, show the offending line, and copy a `scripture-verify osf validate FILE --verify-hash` command. GitHub Actions are pinned to commit SHAs.
+
 ## What's New in v2.4.1
 
 - **Valid OSF files open in the production build.** The compiled validator counts Unicode code points with an inlined ESM helper, so loading a study no longer crashes the browser bundle on `minLength`.

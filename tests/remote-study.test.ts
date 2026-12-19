@@ -128,22 +128,20 @@ test("aborting during a read rejects and releases the reader", async () => {
   expect(cancelled).toBe(true);
 });
 
-test("remote fetches refuse redirects, omit credentials, and allow text/plain", async () => {
+test("remote fetches follow only safe redirects, omit credentials, and allow text/plain", async () => {
   const calls: RequestInit[] = [];
   vi.stubGlobal("fetch", async (_input: string, init?: RequestInit) => {
     calls.push(init ?? {});
-    if (init?.redirect === "error") {
-      throw new TypeError("Failed to fetch");
-    }
-    return new Response(null, { status: 302, headers: { location: "https://evil.example/study.osf.json" } });
+    return new Response(null, { status: 302, headers: { location: "http://127.0.0.1/study.osf.json" } });
   });
   try {
     const redirected = await loadRemoteStudy("https://example.org/study.osf.json", null, undefined, 1000);
     expect(redirected.ok).toBe(false);
-    expect(calls[0]?.redirect).toBe("error");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.redirect).toBe("manual");
     expect(calls[0]?.credentials).toBe("omit");
     expect(calls[0]?.referrerPolicy).toBe("no-referrer");
-    if (!redirected.ok) expect(redirected.banner).toMatch(/Failed to fetch/);
+    if (!redirected.ok) expect(redirected.banner).toMatch(/https|Private|loopback/);
   } finally {
     vi.unstubAllGlobals();
   }

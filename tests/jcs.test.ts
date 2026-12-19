@@ -57,7 +57,7 @@ const bundledDigests: Record<string, string> = {
   "abrahamic-covenant.osf.json": "31972caa5203b3547186f16eaf9fbca13f66e6837cfd2be7febfbc43a4886ffb",
   "davidic-covenant.osf.json": "efcdbae5b69b9edeb5cb3d68488d78ceda0922aa90df7888c5610f9afa8688f1",
   "new-covenant-jeremiah-hebrews.osf.json": "66a54b4689a83bb9362837a31b0192bd8689dd82ebee19d0aa1ce722c024b054",
-  "solomon-4-prosperity.json": "6b990c9aef70cb61286e50bb13b2133611ed1ea1467a707cf0c65df4b9dd840f",
+  "solomon-4-prosperity.json": "d2a81f572b8de861a6d1161fc65e1e77f285f166ef18f5ad41c96cc8ed41b51b",
 };
 
 test("RFC 8785 vectors match hardcoded canonical JSON and SHA-256 digests", () => {
@@ -69,11 +69,11 @@ test("RFC 8785 vectors match hardcoded canonical JSON and SHA-256 digests", () =
   }
 });
 
-test("RFC 8785 rejects non-finite numbers, unsafe integers, and lone surrogates", () => {
+test("RFC 8785 rejects non-finite numbers and lone surrogates, and formats exponent numbers", () => {
   expect(() => canonicalize(Number.NaN)).toThrow(/non-finite/);
   expect(() => canonicalize({ n: Number.POSITIVE_INFINITY })).toThrow(/non-finite/);
-  expect(() => canonicalize(1e16)).toThrow(/unsafe integer/);
-  expect(() => canonicalize(Number.MAX_SAFE_INTEGER + 1)).toThrow(/unsafe integer/);
+  expect(canonicalize(1e16)).toBe(JSON.stringify(1e16));
+  expect(canonicalize(1e-7)).toBe("1e-7");
   expect(() => canonicalize("\uD800")).toThrow(/lone surrogate/);
   expect(() => canonicalize({ "\uDFFF": 1 })).toThrow(/lone surrogate/);
 });

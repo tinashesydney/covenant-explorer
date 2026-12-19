@@ -7,7 +7,7 @@ export function StudyStatus({ study, detailed = false }: { study: Study; detaile
   const dimensions = dimensionStatuses(study);
   return (
     <div className="integrity-block">
-      <div className="study-badges" aria-label="Integrity and evidence">
+      <div className="study-badges" role="group" aria-label="Integrity and evidence">
         <span className={`status-badge integrity-${integrity}`} data-integrity={integrity}>
           {integrityLabel(study)}
         </span>

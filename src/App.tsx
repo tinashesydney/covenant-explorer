@@ -12,6 +12,7 @@ import { copy, layerTabs } from "./copy";
 import {
   allPassages,
   isExplorerHash,
+  osfGzFromHash,
   stateForIncomingStudy,
   stateFromHash,
   stateToHash,
@@ -21,7 +22,8 @@ import {
 } from "./lib/explore";
 import { loadBundledStudy, studyCatalog } from "./lib/load";
 import { createStudyLoadController } from "./lib/load-controller";
-import { isAbortError, loadRemoteStudy, loadStudy, MAX_STUDY_BYTES, type StudyIssue } from "./lib/osf";
+import { decodeBase64Url, decompressGzipCapped, textFromStudyBytes } from "./lib/osf-semantics";
+import { integrityIssue, isAbortError, loadRemoteStudy, loadStudy, MAX_STUDY_BYTES, StudySizeError, type StudyIssue } from "./lib/osf";
 import {
   createTrailingScheduler,
   LOCATION_REPLACE_DELAY_MS,
@@ -70,7 +72,11 @@ export function App() {
   const [issueTotal, setIssueTotal] = useState(0);
   const [dragging, setDragging] = useState(false);
   const [skipNonce, setSkipNonce] = useState(0);
-  const [holdHash, setHoldHash] = useState(() => new URLSearchParams(window.location.search).has("study"));
+  const [holdHash, setHoldHash] = useState(
+    () => new URLSearchParams(window.location.search).has("study") || Boolean(osfGzFromHash(window.location.hash)),
+  );
+  const [osfGz, setOsfGz] = useState<string | null>(null);
+  const [diagnosticFile, setDiagnosticFile] = useState("study.osf.json");
   const [bootError, setBootError] = useState<string | null>(null);
   const [mapMounted, setMapMounted] = useState(() => window.matchMedia("(min-width: 1100px)").matches);
 
@@ -98,25 +104,40 @@ export function App() {
     setIssueTotal(total);
   }, []);
 
-  const commitStudy = useCallback((id: number, nextStudy: Study, notice: string | null, requestedHash: string, preserveHash: boolean) => {
-    if (!loads.current.isCurrent(id)) return;
-    setStudies((prev) => {
-      const exists = prev.some((item) => item.id === nextStudy.id);
-      return exists ? prev.map((item) => (item.id === nextStudy.id ? nextStudy : item)) : [...prev, nextStudy];
-    });
-    setActiveStudyId(nextStudy.id);
-    setState(stateForIncomingStudy(nextStudy, requestedHash, preserveHash));
-    setLoadNotice(notice);
-    setLoadError(nextStudy.integrity === "unverified");
-    setIssues(null);
-    setIssueTotal(0);
-  }, []);
+  const commitStudy = useCallback(
+    (
+      id: number,
+      nextStudy: Study,
+      notice: string | null,
+      requestedHash: string,
+      preserveHash: boolean,
+      warnings: StudyIssue[] = [],
+      gz: string | null = null,
+    ) => {
+      if (!loads.current.isCurrent(id)) return;
+      setStudies((prev) => {
+        const exists = prev.some((item) => item.id === nextStudy.id);
+        return exists ? prev.map((item) => (item.id === nextStudy.id ? nextStudy : item)) : [...prev, nextStudy];
+      });
+      setActiveStudyId(nextStudy.id);
+      setState(stateForIncomingStudy(nextStudy, requestedHash, preserveHash));
+      setOsfGz(nextStudy.embedded ? gz : null);
+      const hashIssue = integrityIssue(nextStudy);
+      const shown = [...(hashIssue ? [hashIssue] : []), ...warnings];
+      setLoadNotice(notice);
+      setLoadError(nextStudy.integrity === "unverified");
+      setIssues(shown.length ? shown : null);
+      setIssueTotal(shown.length);
+    },
+    [],
+  );
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const remoteUrl = params.get("study");
     const pin = params.get("sha256");
     const requestedHash = window.location.hash;
+    const gz = osfGzFromHash(requestedHash);
     const requestedId = studyIdFromHash(requestedHash);
     const initialId = requestedId && catalog.some((item) => item.id === requestedId) ? requestedId : catalog[0]?.id;
     if (!initialId) {
@@ -131,6 +152,28 @@ export function App() {
         if (!loads.current.isCurrent(op.id)) return;
         setStudies([first]);
         setActiveStudyId(first.id);
+        if (gz) {
+          setDiagnosticFile("study.osf.json");
+          setLoadNotice("Loading the shared OSF study…");
+          try {
+            const embeddedText = await decompressGzipCapped(decodeBase64Url(gz));
+            const embedded = await loadStudy(embeddedText, "local", { embedded: true });
+            if (!loads.current.isCurrent(op.id)) return;
+            if (!embedded.ok) {
+              reportLoadFailure(op.id, embedded.banner, embedded.issues, embedded.totalIssues);
+              setHoldHash(false);
+              return;
+            }
+            commitStudy(op.id, embedded.study, loadedNotice(embedded.study, "local"), requestedHash, true, embedded.warnings, gz);
+            setHoldHash(false);
+          } catch (error) {
+            if (!loads.current.isCurrent(op.id) || isAbortError(error)) return;
+            const message = error instanceof StudySizeError ? error.message : error instanceof Error ? error.message : String(error);
+            reportLoadFailure(op.id, message);
+            setHoldHash(false);
+          }
+          return;
+        }
         if (!remoteUrl) {
           setState(stateForIncomingStudy(first, requestedHash, true));
           setHoldHash(false);
@@ -138,6 +181,11 @@ export function App() {
         }
         setState(stateForIncomingStudy(first, "", false));
         setLoadError(false);
+        try {
+          setDiagnosticFile(new URL(remoteUrl).pathname.split("/").pop() || "study.osf.json");
+        } catch {
+          setDiagnosticFile("study.osf.json");
+        }
         setLoadNotice(`Loading OSF v1 study from ${remoteUrl}…`);
         const result = await loadRemoteStudy(remoteUrl, pin, op.signal);
         if (!loads.current.isCurrent(op.id)) return;
@@ -146,7 +194,7 @@ export function App() {
           setHoldHash(false);
           return;
         }
-        commitStudy(op.id, result.study, loadedNotice(result.study, "external"), requestedHash, true);
+        commitStudy(op.id, result.study, loadedNotice(result.study, "external"), requestedHash, true, result.warnings);
         setHoldHash(false);
       } catch (err) {
         if (!loads.current.isCurrent(op.id) || isAbortError(err)) return;
@@ -165,6 +213,7 @@ export function App() {
   const handleLoadFile = useCallback(
     (file: File) => {
       const op = loads.current.start();
+      setDiagnosticFile(file.name);
       if (file.size > MAX_STUDY_BYTES) {
         reportLoadFailure(op.id, "This study exceeds the 5 MB safety limit.", [
           {
@@ -178,7 +227,8 @@ export function App() {
         return;
       }
       file
-        .text()
+        .arrayBuffer()
+        .then((buffer) => textFromStudyBytes(new Uint8Array(buffer)))
         .then((text) => loadStudy(text, "local"))
         .then((result) => {
           if (!loads.current.isCurrent(op.id)) return;
@@ -186,7 +236,7 @@ export function App() {
             reportLoadFailure(op.id, `Could not load ${file.name}: ${result.banner}`, result.issues, result.totalIssues);
             return;
           }
-          commitStudy(op.id, result.study, loadedNotice(result.study, "local"), "", false);
+          commitStudy(op.id, result.study, loadedNotice(result.study, "local"), "", false, result.warnings);
         })
         .catch((err: unknown) => {
           if (!loads.current.isCurrent(op.id) || isAbortError(err)) return;
@@ -220,7 +270,7 @@ export function App() {
 
   useEffect(() => {
     if (holdHash || !study) return;
-    const next = stateToHash(state, study.id);
+    const next = stateToHash(state, study.embedded ? null : study.id, study.embedded ? osfGz : null);
     const url = new URL(window.location.href);
     if (study.origin !== "remote") {
       url.searchParams.delete("study");
@@ -234,7 +284,7 @@ export function App() {
     const scheduler = createTrailingScheduler(LOCATION_REPLACE_DELAY_MS, replaceLocationHref);
     scheduler.schedule(nextHref);
     return () => scheduler.cancel();
-  }, [state, study, holdHash]);
+  }, [state, study, holdHash, osfGz]);
 
   useEffect(() => {
     if (!study) return;
@@ -440,7 +490,7 @@ export function App() {
       <Header
         study={study}
         choices={choices}
-        shareHash={stateToHash(state, study.id)}
+        shareHash={stateToHash(state, study.embedded ? null : study.id, study.embedded ? osfGz : null)}
         query={state.query}
         book={state.book}
         books={books}
@@ -471,8 +521,10 @@ export function App() {
           </button>
         </div>
       ) : null}
-      {issues?.length ? <ValidationPanel issues={issues} totalIssues={issueTotal} /> : null}
-      <div className="workspace">
+      {issues?.length ? (
+        <ValidationPanel issues={issues} totalIssues={issueTotal} fileName={diagnosticFile} />
+      ) : null}
+      <main className="workspace" lang={study.language || "en"}>
         <nav className="chapters" aria-label={copy.chapters}>
           <p className="kicker">{copy.chapters}</p>
           <ol>
@@ -493,7 +545,7 @@ export function App() {
         </nav>
         <div className="stage-wrap">
           <p className="synced">{copy.synced}</p>
-          <div className="topic-chips" aria-label={copy.chapters}>
+          <div className="topic-chips" role="navigation" aria-label={copy.chapters}>
             {study.topics.map((item) => (
               <button
                 key={item.id}
@@ -516,7 +568,7 @@ export function App() {
           </div>
           <LayerTabs layer={state.layer} counts={counts} onLayer={setLayer} />
           <div className="stage">
-            <Panel id="scripture" title={copy.scripture} active={wide || state.layer === "scripture"} count={passages.length}>
+            <Panel id="scripture" title={copy.scripture} wide={wide} active={wide || state.layer === "scripture"} count={passages.length}>
               <ScripturePanel
                 passages={passages}
                 selectedId={state.passageId}
@@ -526,16 +578,16 @@ export function App() {
                 }
               />
             </Panel>
-            <Panel id="words" title={copy.words} active={wide || state.layer === "words"} count={bridges.length}>
+            <Panel id="words" title={copy.words} wide={wide} active={wide || state.layer === "words"} count={bridges.length}>
               <BridgePanel study={study} bridges={bridges} contextual={chapterBridges} onPassage={openPassage} />
             </Panel>
-            <Panel id="rabbis" title={rabbisLabel} active={wide || state.layer === "rabbis"} count={voices.length}>
+            <Panel id="rabbis" title={rabbisLabel} wide={wide} active={wide || state.layer === "rabbis"} count={voices.length}>
               <VoicePanel study={study} voices={voices} onPassage={openPassage} />
             </Panel>
-            <Panel id="scrolls" title={copy.scrolls} active={wide || state.layer === "scrolls"} count={parallels.length}>
+            <Panel id="scrolls" title={copy.scrolls} wide={wide} active={wide || state.layer === "scrolls"} count={parallels.length}>
               <ScrollPanel study={study} parallels={parallels} onPassage={openPassage} />
             </Panel>
-            <Panel id="map" title={copy.map} active={wide || state.layer === "map"} count={study.locations.length}>
+            <Panel id="map" title={copy.map} wide={wide} active={wide || state.layer === "map"} count={study.locations.length}>
               {mapMounted ? (
                 <Suspense fallback={<p className="empty">Loading the map…</p>}>
                   <MapPanel
@@ -554,7 +606,7 @@ export function App() {
             </Panel>
           </div>
         </div>
-      </div>
+      </main>
       <Footer study={study} />
     </div>
   );
@@ -571,7 +623,7 @@ function LayerTabs({
 }) {
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
   return (
-    <div className="layer-tabs" role="tablist" aria-label="Layers">
+    <div className="layer-tabs" role="tablist" aria-label="Layers" aria-orientation="horizontal">
       {layerTabs.map((tab, index) => (
         <button
           key={tab.id}
@@ -606,18 +658,27 @@ function Panel({
   title,
   count,
   active,
+  wide,
   children,
 }: {
   id: LayerId;
   title: string;
   count: number;
   active: boolean;
+  wide: boolean;
   children: ReactNode;
 }) {
+  const titleId = `panel-${id}-title`;
   return (
-    <section id={`panel-${id}`} className={`panel panel-${id}${active ? " active" : ""}`} aria-label={title}>
+    <section
+      id={`panel-${id}`}
+      className={`panel panel-${id}${active ? " active" : ""}`}
+      role={wide ? "region" : "tabpanel"}
+      aria-labelledby={wide ? titleId : `layer-tab-${id}`}
+      hidden={!active}
+    >
       <header className="panel-head">
-        <h2>{title}</h2>
+        <h2 id={titleId}>{title}</h2>
         <span>{count}</span>
       </header>
       <div className="panel-body">{children}</div>

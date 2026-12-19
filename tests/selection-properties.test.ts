@@ -18,7 +18,6 @@ test("topic-less passages stay attached to a topic that contains them", async ()
             book: "Genesis",
             text: `Loose passage ${index}`,
           };
-          if (index === 1) passage.topic_id = "missing-topic";
           passages.push(passage);
         }
         const topicId = collide ? "unassigned" : "real-topic";

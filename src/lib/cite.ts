@@ -1,3 +1,4 @@
+import { copy } from "../copy";
 import type { Study } from "../types";
 
 function citeId(study: Study): string {
@@ -62,11 +63,26 @@ export function citeMarkdown(study: Study, url: string | null): string {
 }
 
 /**
+ * Why a share link must not be generated. Null means the link can be opened again.
+ * An unverified hash is refused: the reloaded pin would reject the study.
+ */
+export function shareBlockReason(study: Study): string | null {
+  if (study.integrity === "unverified") {
+    return study.contentHash ? copy.unverifiedShareNote : copy.missingHashShareNote;
+  }
+  if (study.origin === "local" && !study.embedded) return copy.localShareNote;
+  if (study.origin === "remote" && !study.sourceUrl) return copy.missingSourceShareNote;
+  return null;
+}
+
+/**
  * Share link for a study that can be opened again from a URL.
  * Local files return null: the OSF file itself is what should be shared.
+ * Unverified, inconsistent, or mismatched hashes return null as well.
  */
 export function shareableStudyUrl(currentHref: string, study: Study, hash: string): string | null {
-  if (study.origin === "local") return null;
+  if (shareBlockReason(study)) return null;
+  if (study.origin === "local" && !study.embedded) return null;
   let url: URL;
   try {
     url = new URL(currentHref);

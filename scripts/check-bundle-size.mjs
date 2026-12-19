@@ -32,6 +32,13 @@ let failed = false;
 let sawUcs2 = false;
 
 for (const file of files) {
+  if (readFileSync(file, "utf8").includes("ajv/dist/runtime")) {
+    console.error(`${file} still imports ajv/dist/runtime.`);
+    failed = true;
+  }
+}
+
+for (const file of files) {
   const size = statSync(file).size;
   const isEntry = file === entryPath;
   const limit = isEntry ? ENTRY_LIMIT : CHUNK_LIMIT;

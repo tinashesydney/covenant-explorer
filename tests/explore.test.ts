@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import studyJson from "../data/studies/solomon-4-prosperity.json";
+import { parseStudyPayload } from "../src/lib/osf";
 import { readBundledStudies } from "./bundled-studies";
 import {
   contextualBridges,
@@ -17,9 +18,7 @@ import {
   visibleVoices,
   type ExplorerState,
 } from "../src/lib/explore";
-import type { Study } from "../src/types";
-
-const study = studyJson as Study;
+const study = parseStudyPayload(studyJson);
 const notice =
   "Scripture quotations taken from the (NASB®) New American Standard Bible®, Copyright © 1960, 1971, 1977, 1995, 2020 by The Lockman Foundation. Used by permission. All rights reserved. www.Lockman.org";
 
