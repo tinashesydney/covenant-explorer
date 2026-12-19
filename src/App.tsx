@@ -133,7 +133,8 @@ export function App() {
       window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}${next}`);
     }
     const passage = study.topics.flatMap((topic) => topic.passages).find((item) => item.id === state.passageId);
-    document.title = passage ? `${passage.reference} · ${copy.appName}` : copy.appName;
+    const brandedName = `${copy.appName} – ${copy.appSubtitle}`;
+    document.title = passage ? `${passage.reference} · ${brandedName}` : brandedName;
   }, [state, study]);
 
   useEffect(() => {
@@ -220,6 +221,7 @@ export function App() {
     return (
       <main className="missing">
         <h1>{copy.appName}</h1>
+        <p>{copy.appSubtitle}</p>
         <p>No study file is loaded from data/studies.</p>
       </main>
     );

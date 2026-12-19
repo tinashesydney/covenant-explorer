@@ -1,6 +1,30 @@
-Natural Earth 1:110m land polygons.
-The data are in the public domain.
+Natural Earth 1:10m physical vectors, clipped to the ancient Near East
+and the eastern Mediterranean. The data are in the public domain.
 https://www.naturalearthdata.com/
-This copy was taken on 19 December 2026 from
-https://github.com/nvkelso/natural-earth-vector/blob/master/geojson/ne_110m_land.geojson
-Please credit Natural Earth when you use the file.
+Please credit Natural Earth when you use these files.
+
+This copy was clipped on 19 December 2026. The sheet covers the
+requested frame of about 20°E–55°E, 20°N–42°N, with a margin of
+18°E–56°E, 12°N–43°N so pinned study places, including Sheba and
+Philippi, sit on the sheet. Coordinates are rounded to 4 decimal places.
+
+Land
+  Natural Earth 1:10m land, version 5.1.1
+  https://naciscdn.org/naturalearth/10m/physical/ne_10m_land.zip
+  Written to public/geo/ane_10m_land.geojson
+
+Inland waters
+  Natural Earth 1:10m lakes, version 5.0.0
+  https://naciscdn.org/naturalearth/10m/physical/ne_10m_lakes.zip
+  Sea of Galilee and the Dead Sea (both basins).
+
+  Natural Earth 1:10m rivers and lake centerlines, version 5.0.0
+  https://naciscdn.org/naturalearth/10m/physical/ne_10m_rivers_lake_centerlines.zip
+  Jordan River (name_en Jordan, from the sources through the Sea of
+  Galilee to the Dead Sea), Nile (features named Nile), Euphrates
+  (name_en Euphrates, including Firat and Al Furat), and Tigris
+  (name_en Tigris, including Dicle).
+  Written to public/geo/ane_10m_waters.geojson
+
+The previous 1:110m land file omitted the Sea of Galilee, the Dead Sea,
+and the Jordan. It is no longer shipped.

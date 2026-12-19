@@ -11,3 +11,7 @@ test("interface copy uses Australian spelling and spaced en dashes", () => {
   expect(copy).not.toMatch(/\bfavor\b/);
   expect(copy).not.toMatch(/\bcolor\b/);
 });
+
+test("subtitle names the biblical and Second Temple workspace", () => {
+  expect(copy).toContain('appSubtitle: "Open Biblical & Second Temple Workspace"');
+});

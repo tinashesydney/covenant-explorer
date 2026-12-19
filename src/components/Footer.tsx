@@ -6,7 +6,7 @@ export function Footer({ study }: { study: Study }) {
     <footer className="site-footer">
       <p className="copyright-notice">{study.copyrightNotice}</p>
       <p className="licence">
-        MIT Licence · {copy.appName}
+        MIT Licence · {copy.appName} · {copy.appSubtitle}
         {study.osfVersion ? ` · OSF v${study.osfVersion}` : ""}
         {study.evidence ? ` · Verified with ${study.evidence.verifier} ${study.evidence.verifierVersion}` : ""}
       </p>

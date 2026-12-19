@@ -1,5 +1,6 @@
 export const copy = {
   appName: "Covenant Explorer",
+  appSubtitle: "Open Biblical & Second Temple Workspace",
   edition: "Flagship Edition",
   seriesLine: "Solomon Series · Study 4",
   searchLabel: "Search passages, words, rabbis, scrolls, and places",
@@ -38,7 +39,8 @@ export const copy = {
   sources: "Sources",
   about:
     "Free and open source for pastors, Bible students, and scholars. Scripture, the Greek Old Testament, and the voices that honoured both.",
-  mapNote: "Coastlines are Natural Earth, in the public domain. Place coordinates were checked on 19 December 2026. No API key.",
+  mapNote:
+    "Land, the Sea of Galilee, the Dead Sea, and the Jordan, Nile, Euphrates, and Tigris are Natural Earth 1:10m, clipped to the ancient Near East and in the public domain. Place coordinates were checked on 19 December 2026. No API key.",
   chainLabel: "Passages in this chain",
   roleLabel: "Role in the story",
   identificationLabel: "Identification",

@@ -1,10 +1,14 @@
-# covenant-explorer
+# Covenant Explorer
+
+**Open Biblical & Second Temple Workspace**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![OSF v1](https://img.shields.io/badge/format-OSF%20v1-1b5e4a.svg)](data/schema/osf-v1.schema.json)
 [![Powered by Netlify](https://img.shields.io/badge/deploy-Netlify-00C7B7.svg)](https://www.netlify.com)
 
-**A free, open-source workspace for pastors, Bible students, and scholars.** Read covenant passages beside typed Septuagint word bridges, rabbinic voices, Second Temple parallels, and an ancient-to-modern map.
+**A free, open-source biblical study workspace for pastors, Bible students, and scholars.** Read covenant passages beside typed Septuagint word bridges, rabbinic voices, Second Temple parallels, and an ancient-to-modern map of the ancient Near East.
+
+This repository is a Scripture and Second Temple study app. It is not a Kaspa blockchain explorer.
 
 ## Ecosystem (3-Repo Suite)
 
@@ -13,6 +17,12 @@
 | **[scripture-verify](https://github.com/tinashesydney/scripture-verify)** | Core citation & publisher-rights linter and OSF v1 JSON Schema home |
 | **[open-bible-magazine-builder](https://github.com/tinashesydney/open-bible-magazine-builder)** | Compiles Markdown studies into print-ready A4 PDFs and exports OSF v1 JSON |
 | **[covenant-explorer](https://github.com/tinashesydney/covenant-explorer)** (this repo) | Interactive OSF v1 study explorer with multi-study switching, URL loader, and drag-and-drop |
+
+## What's New in v2.1
+
+- **Ancient Near East map at 1:10m.** Natural Earth land clipped to the eastern Mediterranean and the ancient Near East replaces the 1:110m coastline, which left out the inland seas.
+- **Inland biblical waters.** The Sea of Galilee, the Dead Sea, the Jordan, the Nile, the Euphrates, and the Tigris are drawn from Natural Earth 1:10m lakes and rivers.
+- **Clearer name.** The app is subtitled Open Biblical & Second Temple Workspace in the page title, the header, and this readme.
 
 ## What's New in v2.0
 

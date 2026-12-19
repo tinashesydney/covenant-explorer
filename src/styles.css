@@ -97,7 +97,15 @@ a { color: var(--gold-ink); }
   color: var(--cream);
 }
 
-.subtitle { margin: 6px 0 0; color: var(--gold-on-navy); }
+.brand-subtitle {
+  margin: 4px 0 0;
+  color: var(--cream);
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.subtitle { margin: 2px 0 0; color: var(--gold-on-navy); }
 
 .header-tools {
   display: grid;
@@ -207,7 +215,7 @@ a { color: var(--gold-ink); }
   overflow: hidden;
 }
 
-.panel.is-active { display: flex; flex-direction: column; }
+.panel.active { display: flex; flex-direction: column; }
 
 .panel-head {
   display: flex;
@@ -368,16 +376,58 @@ a { color: var(--gold-ink); }
 .prose { white-space: pre-wrap; }
 
 .map-frame {
-  height: 220px;
+  height: 280px;
   border-radius: 12px;
   overflow: hidden;
   border: 1px solid var(--line);
-  background: #c5d8e4;
+  background: #c5dbe8;
+}
+
+.map-frame,
+.leaflet-container {
+  background: #c5dbe8;
 }
 
 :root[data-theme="dark"] .map-frame,
 :root[data-theme="dark"] .leaflet-container {
-  background: #071525;
+  background: #0a2238;
+}
+
+.water-label {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  pointer-events: none;
+}
+
+.water-label span {
+  display: block;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  line-height: 1.15;
+  white-space: nowrap;
+  color: #083654;
+  text-shadow:
+    0 0 2px #fff,
+    1px 0 0 #fff,
+    -1px 0 0 #fff,
+    0 1px 0 #fff,
+    0 -1px 0 #fff;
+}
+
+.water-label .align-left { text-align: left; }
+.water-label .align-right { text-align: right; }
+.water-label .align-center { text-align: center; }
+
+:root[data-theme="dark"] .water-label span {
+  color: #e7f6ff;
+  text-shadow:
+    0 0 2px #041018,
+    1px 0 0 #041018,
+    -1px 0 0 #041018,
+    0 1px 0 #041018,
+    0 -1px 0 #041018;
 }
 
 .leaflet-div-icon.pin {
@@ -539,6 +589,7 @@ a { color: var(--gold-ink); }
 
 @media (max-width: 800px) {
   .brand h1 { font-size: 1.85rem; }
+  .brand-subtitle { font-size: 0.92rem; }
   .subtitle { margin-top: 2px; }
   .header-tools { grid-template-columns: 1fr auto; }
   .search { grid-column: 1 / -1; }
