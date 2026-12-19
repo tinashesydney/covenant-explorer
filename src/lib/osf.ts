@@ -39,7 +39,8 @@ export const RELATIONSHIP_LABELS: Record<RelationshipType, string> = {
 
 const VALID_RELATIONSHIPS = new Set<string>(Object.keys(RELATIONSHIP_LABELS));
 const VALID_ROLES = new Set<string>(["hebrew", "septuagint", "new-testament", "aramaic"]);
-const HASH_PATTERN = /^sha256:[0-9a-f]{64}$/;
+/** Schema allows a bare 64-hex digest or the `sha256:` form. Writers still emit the prefix. */
+const HASH_PATTERN = /^(?:sha256:)?[0-9a-f]{64}$/;
 export const VALIDATION_ROW_CAP = 50;
 export const STUDY_FETCH_TIMEOUT_MS = 15_000;
 
@@ -67,7 +68,7 @@ export interface StudyIssue {
 }
 
 export type LoadStudyResult =
-  | { ok: true; study: Study; warnings: StudyIssue[] }
+  | { ok: true; study: Study; warnings: StudyIssue[]; totalWarnings: number }
   | { ok: false; banner: string; totalIssues: number; issues: StudyIssue[] };
 
 function failed(banner: string, issues: StudyIssue[], totalIssues = issues.length): LoadStudyResult {
@@ -79,6 +80,14 @@ export interface LoadStudyOptions {
   pin?: string | null;
   /** The bytes live in `#osf-gz=`, so a verified study can be shared again. */
   embedded?: boolean;
+  /** Gzip base64url payload that reopens this embedded study. */
+  osfGz?: string;
+}
+
+/** Hex body of a content hash. Accepts `sha256:` or a bare digest. Does not rewrite the original. */
+export function contentHashHex(value: string): string | null {
+  const match = /^(?:sha256:)?([0-9a-f]{64})$/.exec(value.trim());
+  return match?.[1] ?? null;
 }
 
 function asRelationship(raw: unknown): RelationshipType {
@@ -301,8 +310,10 @@ function legacyFromText(text: string): string {
 
 export type ContentHashStatus = "match" | "mismatch" | "legacy" | "unhashable" | "absent";
 
-/** Hash agreement with scripture-verify. A pure integer past 2^53-1 cannot be hashed. */
+/** Hash agreement with scripture-verify. A non-portable integer cannot be hashed. */
 export function contentHashStatus(text: string, study: Record<string, unknown>): ContentHashStatus {
+  // A bare integer past 2^53-1 cannot be hashed. Exponent spellings such as 1e16
+  // still have an RFC 8785 form, which scripture-verify records separately from SV605.
   if (integerFindings(text).some((item) => /integer -?\d+ is outside/.test(item.message))) return "unhashable";
   let digest: string;
   try {
@@ -312,10 +323,12 @@ export function contentHashStatus(text: string, study: Record<string, unknown>):
   }
   const actual = study.content_hash;
   if (typeof actual !== "string") return "absent";
-  if (actual === digest) return "match";
+  const actualHex = contentHashHex(actual);
+  const digestHex = contentHashHex(digest);
+  if (actualHex && digestHex && actualHex === digestHex) return "match";
   try {
-    const legacy = `sha256:${sha256Hex(legacyFromText(text))}`;
-    if (actual === legacy) return "legacy";
+    const legacy = sha256Hex(legacyFromText(text));
+    if (actualHex === legacy) return "legacy";
   } catch {
     return "unhashable";
   }
@@ -357,8 +370,11 @@ export function integrityIssue(study: Study): StudyIssue | null {
 
 export function integrityOf(study: Record<string, unknown>): IntegrityStatus {
   const actual = study.content_hash;
-  if (typeof actual !== "string" || !HASH_PATTERN.test(actual)) return "unverified";
-  return canonicalContentHash(study) === actual ? "self-consistent" : "unverified";
+  if (typeof actual !== "string") return "unverified";
+  const actualHex = contentHashHex(actual);
+  if (!actualHex) return "unverified";
+  const digestHex = contentHashHex(canonicalContentHash(study));
+  return digestHex === actualHex ? "self-consistent" : "unverified";
 }
 
 export function normalizeSha256Pin(pin: string): string | null {
@@ -398,7 +414,10 @@ function formatSchemaMessage(data: unknown, error: SchemaFailure): string {
     return `Unknown relationship type ${JSON.stringify(readPath(data, path))}. Expected ${[...VALID_RELATIONSHIPS].join(", ")}.`;
   }
   if (path === "/content_hash" && (error.keyword === "pattern" || error.keyword === "type")) {
-    return "Malformed content_hash. Expected sha256: followed by 64 lowercase hex characters.";
+    return "Malformed content_hash. Expected 64 lowercase hex characters, optionally prefixed with sha256:.";
+  }
+  if (error.keyword === "pattern" && readPath(data, path) === "") {
+    return `Malformed OSF payload at ${path || "/"}: omit this optional property instead of setting an empty string.`;
   }
   if (path === "/osf_version" && (error.keyword === "const" || error.keyword === "enum")) {
     return `Unsupported OSF version ${JSON.stringify(readPath(data, path))}. This app reads OSF v1 (1.0) only.`;
@@ -447,13 +466,52 @@ export class OsfSemanticError extends Error {
   }
 }
 
+let validationSnippets = 0;
+
+/** Test hook: how many validation snippets were built since the last reset. */
+export function resetValidationWork(): void {
+  validationSnippets = 0;
+}
+
+/** Test hook: snippets resolved by the capped locator, not by schema rows. */
+export function validationSnippetCount(): number {
+  return validationSnippets;
+}
+
+function snippetFromLines(lines: readonly string[], line: number | null, column: number | null): string {
+  validationSnippets += 1;
+  if (!line) return "";
+  const source = lines[line - 1] ?? "";
+  if (!column) return source.trim().slice(0, 240);
+  const at = Math.max(0, column - 1);
+  return source.slice(Math.max(0, at - 48), at + 96).trim().slice(0, 240);
+}
+
 function locatedFindings(text: string, findings: RawFinding[]): StudyIssue[] {
-  return findings.map((finding) =>
-    issueAt(text, finding.pointer, finding.message, finding.expected, {
+  const pending = findings.filter((finding) => finding.sourceIndex == null);
+  const locations = locatePointers(
+    text,
+    pending.map((finding) => finding.pointer),
+  );
+  const lines = text.split("\n");
+  return findings.map((finding) => {
+    const located =
+      finding.sourceIndex != null
+        ? indexToLineColumn(text, finding.sourceIndex)
+        : (locations.get(finding.pointer || "/") ?? null);
+    const line = located?.line ?? null;
+    const column = located?.column ?? null;
+    return {
+      pointer: finding.pointer || "/",
+      message: finding.message,
+      line,
+      column,
+      expected: finding.expected,
       code: finding.code,
       severity: finding.severity,
-    }),
-  );
+      snippet: snippetFromLines(lines, line, column),
+    };
+  });
 }
 
 function parseFailure(text: string, error: unknown): StudyIssue {
@@ -504,7 +562,7 @@ export function parseStudyPayload(raw: unknown): Study {
       throw new Error("Malformed OSF payload: missing osf_version 1.0.");
     }
     if ("content_hash" in obj && (typeof obj.content_hash !== "string" || !HASH_PATTERN.test(obj.content_hash))) {
-      throw new Error("Malformed content_hash. Expected sha256: followed by 64 lowercase hex characters.");
+      throw new Error("Malformed content_hash. Expected 64 lowercase hex characters, optionally prefixed with sha256:.");
     }
     const semantic = lintOsfSemantics(obj);
     if (semantic.errors.length) throw new OsfSemanticError(semantic.errors);
@@ -699,6 +757,31 @@ function normalizeOsf(obj: Record<string, unknown>): Study {
       if (p && !p.locationIds.includes(loc.id)) p.locationIds.push(loc.id);
     }
   }
+  const bridgesById = new Map(wordBridges.map((item) => [item.id, item]));
+  const voicesById = new Map(rabbinicVoices.map((item) => [item.id, item]));
+  const parallelsById = new Map(ancientParallels.map((item) => [item.id, item]));
+  const locationsById = new Map(locations.map((item) => [item.id, item]));
+  const remember = (list: string[], id: string) => {
+    if (!list.includes(id)) list.push(id);
+  };
+  for (const passage of passages) {
+    for (const id of passage.wordBridgeIds) {
+      const bridge = bridgesById.get(id);
+      if (bridge) remember(bridge.passageIds, passage.id);
+    }
+    for (const id of passage.rabbinicIds) {
+      const voice = voicesById.get(id);
+      if (voice) remember(voice.passageIds, passage.id);
+    }
+    for (const id of passage.parallelIds) {
+      const parallel = parallelsById.get(id);
+      if (parallel) remember(parallel.passageIds, passage.id);
+    }
+    for (const id of passage.locationIds) {
+      const location = locationsById.get(id);
+      if (location) remember(location.passageIds, passage.id);
+    }
+  }
 
   const verifier = typeof evidenceRaw?.verifier === "string" ? evidenceRaw.verifier : "";
   const verifierVersion =
@@ -733,6 +816,8 @@ function normalizeOsf(obj: Record<string, unknown>): Study {
       rights.scripture_translation ?? (osf ? "Public Domain" : (obj.scriptureTranslation ?? "Public Domain")),
     ),
     copyrightNotice: String(rights.copyright_notice ?? (osf ? "" : (obj.copyrightNotice ?? ""))),
+    rightsLicense: typeof rights.license === "string" ? rights.license : undefined,
+    publisherProfile: typeof rights.publisher_profile === "string" ? rights.publisher_profile : undefined,
     provenance: String(
       rights.provenance ?? (osf ? "" : (obj.provenance ?? "Loaded as Open Study Format (OSF v1) JSON.")),
     ),
@@ -789,8 +874,14 @@ export async function loadStudy(rawText: string, origin: StudyOrigin, options: L
   }
   const duplicateKeys = duplicateKeyFindings(text);
   if (duplicateKeys.length) {
-    const issues = locatedFindings(text, duplicateKeys);
-    return failed("This OSF file failed validation.", issues.slice(0, VALIDATION_ROW_CAP), duplicateKeys.length);
+    const issues = locatedFindings(text, duplicateKeys.slice(0, VALIDATION_ROW_CAP));
+    return failed("This OSF file failed validation.", issues, duplicateKeys.length);
+  }
+
+  const portable = integerFindings(text);
+  if (portable.length) {
+    const issues = locatedFindings(text, portable.slice(0, VALIDATION_ROW_CAP));
+    return failed("This OSF file failed validation.", issues, portable.length);
   }
 
   let data: unknown;
@@ -801,9 +892,8 @@ export async function loadStudy(rawText: string, origin: StudyOrigin, options: L
     return failed(failure.message, [failure]);
   }
 
-  const portable = integerFindings(text);
   const semantic = lintOsfSemantics(data);
-  const semanticFatal = locatedFindings(text, [...portable, ...semantic.errors]);
+  const semanticFatal = semantic.errors;
 
   if (origin !== "builtin") {
     const record = data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>) : null;
@@ -819,7 +909,8 @@ export async function loadStudy(rawText: string, origin: StudyOrigin, options: L
       const base = schema.issues.length
         ? schema.issues
         : [issueAt(text, "/passages", "Malformed OSF payload: passages must be an array.", "array")];
-      const issues = [...base, ...semanticFatal].slice(0, VALIDATION_ROW_CAP);
+      const room = Math.max(0, VALIDATION_ROW_CAP - base.length);
+      const issues = [...base, ...locatedFindings(text, semanticFatal.slice(0, room))].slice(0, VALIDATION_ROW_CAP);
       return failed(banner, issues, (schema.totalIssues || base.length) + semanticFatal.length);
     }
   }
@@ -827,7 +918,7 @@ export async function loadStudy(rawText: string, origin: StudyOrigin, options: L
   if (semanticFatal.length) {
     return failed(
       "This OSF file failed validation.",
-      semanticFatal.slice(0, VALIDATION_ROW_CAP),
+      locatedFindings(text, semanticFatal.slice(0, VALIDATION_ROW_CAP)),
       semanticFatal.length,
     );
   }
@@ -837,8 +928,8 @@ export async function loadStudy(rawText: string, origin: StudyOrigin, options: L
     study = parseStudyPayload(data);
   } catch (error) {
     if (error instanceof OsfSemanticError) {
-      const issues = locatedFindings(text, error.issues);
-      return failed("This OSF file failed validation.", issues.slice(0, VALIDATION_ROW_CAP), issues.length);
+      const issues = locatedFindings(text, error.issues.slice(0, VALIDATION_ROW_CAP));
+      return failed("This OSF file failed validation.", issues, error.issues.length);
     }
     const message = error instanceof Error ? error.message : "The study could not be normalised.";
     return failed(message, [issueAt(text, "/", message)]);
@@ -867,9 +958,13 @@ export async function loadStudy(rawText: string, origin: StudyOrigin, options: L
   }
 
   finishStudy(study, origin);
-  if (options.embedded) study.embedded = true;
+  if (options.embedded) {
+    study.embedded = true;
+    if (options.osfGz) study.osfGz = options.osfGz;
+  }
   rememberStudySource(study.id, text);
-  const warnings = locatedFindings(text, semantic.warnings);
+  const totalWarnings = semantic.warnings.length;
+  const warnings = locatedFindings(text, semantic.warnings.slice(0, VALIDATION_ROW_CAP));
   if (data && typeof data === "object" && !Array.isArray(data) && contentHashStatus(text, data as Record<string, unknown>) === "legacy") {
     warnings.push(
       issueAt(
@@ -881,7 +976,7 @@ export async function loadStudy(rawText: string, origin: StudyOrigin, options: L
       ),
     );
   }
-  return { ok: true, study, warnings };
+  return { ok: true, study, warnings, totalWarnings };
 }
 
 async function schemaIssues(text: string, data: unknown): Promise<{ totalIssues: number; issues: StudyIssue[] }> {
@@ -1057,27 +1152,31 @@ export function validateStudyUrl(rawUrl: string): URL {
 }
 
 
-const REDIRECT_LIMIT = 3;
+/**
+ * Browsers expose cross-origin redirects as an opaque response: status 0 and
+ * type "opaqueredirect", with no readable Location header. Same-origin manual
+ * redirects keep status 3xx. Both are refused. A study URL has to be the
+ * public https document itself.
+ */
+export function responseIsRedirect(response: { status: number; type?: string }): boolean {
+  return response.type === "opaqueredirect" || response.status === 0 || (response.status >= 300 && response.status < 400);
+}
 
-/** Follow a few redirects, and refuse any hop that is not a public https URL. */
-export async function fetchStudyFollowingRedirects(url: URL, signal: AbortSignal): Promise<Response> {
-  let current = url;
-  for (let hop = 0; hop <= REDIRECT_LIMIT; hop += 1) {
-    const response = await fetch(current.toString(), {
-      headers: { Accept: "application/json, text/plain;q=0.9" },
-      redirect: "manual",
-      credentials: "omit",
-      referrerPolicy: "no-referrer",
-      signal,
-    });
-    if (response.status < 300 || response.status >= 400) return response;
-    const location = response.headers.get("location");
-    if (!location || hop === REDIRECT_LIMIT) {
-      throw new Error("The study URL redirected too many times.");
-    }
-    current = validateStudyUrl(new URL(location, current).toString());
+/** Fetch one public https study URL and refuse every redirect. */
+export async function fetchStudyDirect(url: URL, signal: AbortSignal): Promise<Response> {
+  const response = await fetch(url.toString(), {
+    headers: { Accept: "application/json, text/plain;q=0.9" },
+    redirect: "manual",
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+    signal,
+  });
+  if (responseIsRedirect(response)) {
+    throw new Error(
+      "The study URL redirected. Open a direct public https URL. This workspace does not follow redirects.",
+    );
   }
-  throw new Error("The study URL redirected too many times.");
+  return response;
 }
 
 function abortError(): Error {
@@ -1117,10 +1216,10 @@ export async function readResponseTextCapped(
     const buffer = new Uint8Array(await response.arrayBuffer());
     if (signal?.aborted) throw abortError();
     if (buffer.byteLength > maxBytes) throw new StudySizeError();
-    return new TextDecoder("utf-8", { fatal: true }).decode(buffer);
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(buffer);
   }
   const reader = body.getReader();
-  const decoder = new TextDecoder("utf-8", { fatal: true });
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
   let total = 0;
   let text = "";
   const aborted = signal ? whenAborted(signal) : null;
@@ -1174,7 +1273,7 @@ export async function loadRemoteStudy(
   const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
   let response: Response;
   try {
-    response = await fetchStudyFollowingRedirects(url, combined);
+    response = await fetchStudyDirect(url, combined);
   } catch (error) {
     if (signal?.aborted && isAbortError(error)) throw error;
     if (timeout.aborted || isAbortError(error)) {

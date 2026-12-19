@@ -1,6 +1,6 @@
 {
   "name": "covenant-explorer",
-  "version": "2.5.0",
+  "version": "3.0.0",
   "description": "Open Biblical & Second Temple Workspace. A free, open-source biblical study app for pastors, Bible students, and scholars: covenant passages, Septuagint word bridges, rabbinic voices, Second Temple parallels, and an ancient Near East map.",
   "license": "MIT",
   "type": "module",
@@ -12,7 +12,9 @@
     "verify:preview": "node scripts/verify-preview.mjs",
     "test": "node scripts/generate-osf-validator.mjs && vitest run",
     "validate-data": "node scripts/validate-data.mjs",
-    "typecheck": "node scripts/generate-osf-validator.mjs && tsc --noEmit"
+    "typecheck": "node scripts/generate-osf-validator.mjs && tsc --noEmit",
+    "verify:all": "npm run validate-data && npm run typecheck && npm test && npm run build",
+    "sync:conformance": "node scripts/sync-conformance.mjs"
   },
   "engines": {
     "node": ">=22"

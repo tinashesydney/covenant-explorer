@@ -3,31 +3,42 @@ import { copy } from "../copy";
 import { copyText } from "../lib/clipboard";
 import { VALIDATION_ROW_CAP, type StudyIssue } from "../lib/osf";
 
-/** Command an author can paste to reproduce the check. */
+/** POSIX single quotes, including names with spaces, apostrophes, and non-ASCII characters. */
+export function shellSingleQuote(value: string): string {
+  return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
+/** Command an author can paste to reproduce the check. The filename is quoted, not rewritten. */
 export function verifyCommand(fileName: string): string {
-  const safe = fileName.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[.\-_]+|[.\-_]+$/g, "") || "study.osf.json";
-  return `scripture-verify osf validate ${safe} --verify-hash`;
+  const name = fileName.trim() || "study.osf.json";
+  return `scripture-verify osf validate ${shellSingleQuote(name)} --verify-hash`;
 }
 
 /** Plain-language reading of an Ajv, semantic, or hash failure. */
 export function explainIssue(issue: StudyIssue): string {
   if (issue.code === "SV604") {
-    return "This id is repeated in the same collection. A repeated passage id would drop one passage and still look self-consistent. Give each entry its own id.";
+    return "This id is already used in the study. Passage, topic, source, word, voice, parallel, location, and the study id share one namespace. Give this entry its own id.";
   }
   if (issue.code === "SV603") {
     return "This reference points at the wrong collection. A passage link has to name a passage, a word-bridge link has to name a word study, and the same rule applies to the other collections.";
   }
-  if (issue.code === "SV605" && issue.pointer === "/" && /nest/i.test(issue.message)) {
+  if (issue.code === "SV605" && /nest/i.test(issue.message)) {
     return "This document nests more than 32 levels. It was rejected before parsing so the page would not freeze.";
   }
-  if (issue.code === "SV605") {
-    return "This integer is outside the portable range of ±(2^53 − 1). Other readers will not agree on its value. Use a smaller whole number.";
+  if (issue.code === "SV605" && /surrogate/i.test(issue.message)) {
+    return "This text contains a lone UTF-16 surrogate. It is not portable JSON. Replace it with a well-formed character.";
   }
-  if (issue.code === "SV602" && issue.expected && issue.snippet) {
-    return "This file was edited after export and the content hash was not recomputed. The study bytes no longer match content_hash.";
+  if (issue.code === "SV605" && /non-finite|infinity/i.test(issue.message)) {
+    return "This number is not finite. Other readers will not agree on its value.";
+  }
+  if (issue.code === "SV605") {
+    return "This number is outside the portable range of ±(2^53 − 1). Other readers will not agree on its value. Use a smaller whole number.";
+  }
+  if (issue.code === "SV602" && /missing/i.test(issue.message)) {
+    return "This study has no content hash, so nobody can check that the file is still the one that was exported.";
   }
   if (issue.code === "SV602") {
-    return "This study has no content hash, so nobody can check that the file is still the one that was exported.";
+    return "The content hash does not match the study bytes. The file is not the document that hash was computed for.";
   }
   if (issue.code === "SV607" || issue.code === "NFC") {
     return "This text is not Unicode NFC. Normalise it so the hash and search stay stable. The study can still open.";
@@ -72,7 +83,8 @@ export function ValidationPanel({
   totalIssues: number;
   fileName?: string;
 }) {
-  const buttonRef = useRef<HTMLButtonElement>(null);
+  const reportButtonRef = useRef<HTMLButtonElement>(null);
+  const commandButtonRef = useRef<HTMLButtonElement>(null);
   const [status, setStatus] = useState("");
   const shown = issues.slice(0, VALIDATION_ROW_CAP);
   const total = Math.max(totalIssues, issues.length);
@@ -82,12 +94,12 @@ export function ValidationPanel({
       <div className="validation-head">
         <h2>{copy.validationTitle}</h2>
         <button
-          ref={buttonRef}
+          ref={reportButtonRef}
           type="button"
           onClick={() => {
             void copyText(reportText(shown, total, command)).then((ok) => {
               setStatus(ok ? copy.reportCopied : copy.copyFailed);
-              buttonRef.current?.focus();
+              reportButtonRef.current?.focus();
             });
           }}
         >
@@ -97,11 +109,12 @@ export function ValidationPanel({
       <p className="validation-command">
         <code>{command}</code>
         <button
+          ref={commandButtonRef}
           type="button"
           onClick={() => {
             void copyText(command).then((ok) => {
               setStatus(ok ? copy.commandCopied : copy.copyFailed);
-              buttonRef.current?.focus();
+              commandButtonRef.current?.focus();
             });
           }}
         >

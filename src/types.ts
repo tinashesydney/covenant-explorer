@@ -117,6 +117,12 @@ export interface Study {
   sourceHost?: string;
   /** True when the study bytes were carried in `#osf-gz=`. */
   embedded?: boolean;
+  /** Gzip base64url payload that reopens an embedded study after it is reselected. */
+  osfGz?: string;
+  /** `rights.license` from the OSF document. Separate from the application MIT licence. */
+  rightsLicense?: string;
+  /** `rights.publisher_profile` from the OSF document. */
+  publisherProfile?: string;
   /** External studies use the verified rabbinic label only when evidence is fully checked. */
   rabbinicVerified?: boolean;
   osfVersion?: string;

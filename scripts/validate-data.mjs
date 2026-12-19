@@ -21,7 +21,9 @@ const files = [
 const errors = [];
 for (const file of files) {
   const data = JSON.parse(readFileSync(file, "utf8"));
-  if (data.osf_version === "1.0") {
+  if (file.startsWith(studiesDir) && data.osf_version !== "1.0") {
+    errors.push(`${file}: bundled studies must be OSF v1. Legacy JSON is not a canonical study.`);
+  } else if (data.osf_version === "1.0") {
     if (!validateOsf(data)) {
       for (const err of validateOsf.errors || []) {
         errors.push(`${file}: OSF ${err.instancePath || "/"} ${err.message}`);

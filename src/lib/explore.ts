@@ -341,6 +341,17 @@ export function osfGzFromHash(hash: string): string | null {
   return value || null;
 }
 
+/** A link that names both a remote study and an embedded payload. */
+export function conflictingStudySelectors(search: string, hash: string): boolean {
+  const remote = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search).get("study");
+  return Boolean(remote && osfGzFromHash(hash));
+}
+
+/** Fragment for the open study. Embedded studies keep their gzip payload, not a catalogue id. */
+export function studyViewHash(study: Study, state: ExplorerState): string {
+  return stateToHash(state, study.embedded ? null : study.id, study.embedded ? (study.osfGz ?? null) : null);
+}
+
 /**
  * State to commit after a study has normalised.
  * Remote loads keep the requested fragment. A local file or a study switch starts clean.

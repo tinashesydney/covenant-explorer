@@ -8,7 +8,7 @@
   "edition": "Template",
   "subtitle": "A valid OSF v1 file with as little as the schema requires",
   "language": "en",
-  "summary": "Passages without a topic land under Unassigned. An empty source URL hides its link. A place with no identification reads Not stated.",
+  "summary": "Passages without a topic land under Unassigned. Omit source_url when there is no remote source; an empty string is not valid. A place with no identification reads Not stated.",
   "sources": [
     {
       "id": "asv-1901",
@@ -61,5 +61,5 @@
       "country": "—"
     }
   ],
-  "content_hash": "sha256:04a92384fb94a669bf4f180c44ba1676096eeec6fed5fa0dea7e9a4359ddf93b"
+  "content_hash": "sha256:256edf83e9a6dc68984cad6c4f71c9a770b28186e797c476ef0affe6ec81c90d"
 }

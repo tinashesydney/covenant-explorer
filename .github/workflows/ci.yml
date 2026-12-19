@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -21,7 +21,7 @@ jobs:
       - run: npm run validate-data
       - name: Validate bundled studies with scripture-verify
         run: |
-          python3 -m pip install --user "scripture-verify @ git+https://github.com/tinashesydney/scripture-verify.git@5ed8f6b9b89308a1b41acdc220c3bfb660df7ec5"
+          python3 -m pip install --user "scripture-verify @ git+https://github.com/tinashesydney/scripture-verify.git@0f5b9324629606a9fec6e2a20cd8514b2bc57f96"
           export PATH="$HOME/.local/bin:$PATH"
           scripture-verify osf validate data/studies/*.json --verify-hash
       - run: npm test

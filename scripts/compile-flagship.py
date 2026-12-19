@@ -9,7 +9,8 @@ app were checked on Sefaria on 19 December 2026 and are marked in EXTRA_VOICES.
 
 This script is a compiler, not a commentary. It does not invent verses or numbers.
 Pass the flagship markdown path as the first argument, or set FLAGSHIP_SOURCE.
-A new study does not need this script. Add a JSON file under data/studies instead.
+It writes a legacy staging file and refuses to overwrite data/studies.
+A new study does not need this script. Add an OSF v1 JSON file under data/studies instead.
 """
 
 from __future__ import annotations
@@ -21,15 +22,16 @@ import re
 import sys
 from pathlib import Path
 
-SOURCE = Path(
-    sys.argv[1]
-    if len(sys.argv) > 1
-    else os.environ.get(
+DEFAULT_SOURCE = Path(
+    os.environ.get(
         "FLAGSHIP_SOURCE",
         "/home/ubuntu/.cursor/projects/agent/uploads/2026-12-solomon-4-prosperity-flagship_8c3c.md",
     )
 )
-OUT = Path(__file__).resolve().parents[1] / "data" / "studies" / "solomon-4-prosperity.json"
+SOURCE = DEFAULT_SOURCE
+REPO = Path(__file__).resolve().parents[1]
+CANONICAL_STUDIES = REPO / "data" / "studies"
+STAGING = REPO / "scripts" / "staging" / "solomon-4-prosperity.legacy.json"
 
 COPYRIGHT = (
     "Scripture quotations taken from the (NASB®) New American Standard Bible®, "
@@ -1278,10 +1280,52 @@ def build() -> dict:
     return study
 
 
+def source_from_args(argv: list[str]) -> Path:
+    positional: list[str] = []
+    skip = False
+    for arg in argv[1:]:
+        if skip:
+            skip = False
+            continue
+        if arg == "--dest":
+            skip = True
+            continue
+        positional.append(arg)
+    return Path(positional[0]) if positional else DEFAULT_SOURCE
+
+
+def destination_from_args(argv: list[str]) -> Path:
+    if "--dest" in argv:
+        index = argv.index("--dest")
+        if index + 1 >= len(argv):
+            raise SystemExit("--dest needs a path")
+        return Path(argv[index + 1])
+    return STAGING
+
+
+def refuse_canonical_overwrite(dest: Path) -> None:
+    resolved = dest.resolve()
+    studies = CANONICAL_STUDIES.resolve()
+    if resolved == studies or studies in resolved.parents:
+        raise SystemExit(
+            "Refusing to write legacy JSON into data/studies. "
+            "The canonical studies are OSF v1 and this compiler still emits the legacy shape."
+        )
+
+
+def atomic_write(dest: Path, study: dict) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    temporary = dest.with_suffix(dest.suffix + ".tmp")
+    temporary.write_text(json.dumps(study, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    os.replace(temporary, dest)
+
+
 def main() -> None:
+    global SOURCE
+    dest = destination_from_args(sys.argv)
+    refuse_canonical_overwrite(dest)
+    SOURCE = source_from_args(sys.argv)
     study = build()
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(json.dumps(study, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     passages = [passage for topic in study["topics"] for passage in topic["passages"]]
     print(f"topics {len(study['topics'])}")
     print(f"passages {len(passages)}")
@@ -1300,6 +1344,8 @@ def main() -> None:
     assert "philippi" in phil["locationIds"]
     ophir = next(loc for loc in study["locations"] if loc["id"] == "ophir")
     assert ophir["pinned"] is False and ophir["passageIds"]
+    atomic_write(dest, study)
+    print(f"wrote staging {dest}")
     print("sanity checks passed")
 
 

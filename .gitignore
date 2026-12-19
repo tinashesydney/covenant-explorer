@@ -1,4 +1,7 @@
 node_modules/
+scripts/staging/
+__pycache__/
+*.pyc
 src/lib/generated/*.js
 dist/
 .netlify/
