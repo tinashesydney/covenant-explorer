@@ -10,11 +10,14 @@ const MapPanel = lazy(() => import("./components/MapPanel").then((mod) => ({ def
 import { copy, layerTabs } from "./copy";
 import {
   allPassages,
+  contextualBridges,
   emphasisedLocationIds,
   ensurePassage,
+  isExplorerHash,
   passagePool,
   stateFromHash,
   stateToHash,
+  studyIdFromHash,
   visibleBridges,
   visibleParallels,
   visibleVoices,
@@ -22,7 +25,7 @@ import {
   type LayerId,
 } from "./lib/explore";
 import { loadStudies } from "./lib/load";
-import { fetchStudyFromUrl, parseStudyPayload } from "./lib/osf";
+import { fetchStudyFromUrl, isAbortError, parseStudyPayload } from "./lib/osf";
 import type { Study } from "./types";
 
 function useWideLayout(): boolean {
@@ -39,9 +42,15 @@ function useWideLayout(): boolean {
 export function App() {
   const builtInStudies = useMemo(() => loadStudies(), []);
   const [studies, setStudies] = useState<Study[]>(builtInStudies);
-  const [activeStudyId, setActiveStudyId] = useState<string>(() => builtInStudies[0]?.id ?? "");
+  const [activeStudyId, setActiveStudyId] = useState<string>(() => {
+    const requested = studyIdFromHash(window.location.hash);
+    if (requested && builtInStudies.some((item) => item.id === requested)) return requested;
+    return builtInStudies[0]?.id ?? "";
+  });
   const [loadNotice, setLoadNotice] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [skipNonce, setSkipNonce] = useState(0);
 
   const study = useMemo(
     () => studies.find((item) => item.id === activeStudyId) ?? studies[0],
@@ -56,7 +65,7 @@ export function App() {
     study ? stateFromHash(study, window.location.hash) : emptyState(),
   );
 
-  const activateStudy = useCallback((nextStudy: Study, notice?: string) => {
+  const activateStudy = useCallback((nextStudy: Study, notice?: string, failed = false) => {
     setStudies((prev) => {
       const exists = prev.some((item) => item.id === nextStudy.id);
       return exists ? prev.map((item) => (item.id === nextStudy.id ? nextStudy : item)) : [...prev, nextStudy];
@@ -64,44 +73,62 @@ export function App() {
     setActiveStudyId(nextStudy.id);
     setState(stateFromHash(nextStudy, ""));
     setLoadNotice(notice ?? null);
+    setLoadError(failed);
   }, []);
 
-  // Support ?study=<https-url> query parameter on load
+  const reportLoadFailure = useCallback((message: string) => {
+    setLoadNotice(message);
+    setLoadError(true);
+  }, []);
+
+  // Support ?study=<https-url> query parameter on load. A newer fetch cancels the one it replaces.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const remoteUrl = params.get("study");
     if (!remoteUrl) return;
-    let cancelled = false;
+    const controller = new AbortController();
+    setLoadError(false);
     setLoadNotice(`Loading OSF v1 study from ${remoteUrl}…`);
-    fetchStudyFromUrl(remoteUrl)
+    fetchStudyFromUrl(remoteUrl, controller.signal)
       .then((loaded) => {
-        if (!cancelled) activateStudy(loaded, `Loaded external OSF v1 study: ${loaded.title}`);
+        const unverified = loaded.integrity !== "verified";
+        const notice = unverified
+          ? `Loaded external OSF v1 study: ${loaded.title}. Integrity: unverified. The content hash does not match the study.`
+          : `Loaded external OSF v1 study: ${loaded.title}`;
+        activateStudy(loaded, notice, unverified);
       })
       .catch((err: unknown) => {
-        if (!cancelled) {
-          const msg = err instanceof Error ? err.message : String(err);
-          setLoadNotice(`Could not load external study: ${msg}`);
-        }
+        if (isAbortError(err)) return;
+        const msg = err instanceof Error ? err.message : String(err);
+        reportLoadFailure(`Could not load external study: ${msg}`);
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [activateStudy]);
+    return () => controller.abort();
+  }, [activateStudy, reportLoadFailure]);
 
   const handleLoadFile = useCallback(
     (file: File) => {
       file
         .text()
         .then((text) => {
-          const parsed = parseStudyPayload(JSON.parse(text));
-          activateStudy(parsed, `Loaded local OSF v1 study: ${parsed.title}`);
+          let payload: unknown;
+          try {
+            payload = JSON.parse(text);
+          } catch {
+            throw new Error(`Malformed OSF payload: ${file.name} is not JSON.`);
+          }
+          const parsed = parseStudyPayload(payload);
+          const unverified = parsed.integrity !== "verified";
+          const notice = unverified
+            ? `Loaded local OSF v1 study: ${parsed.title}. Integrity: unverified. The content hash does not match the study.`
+            : `Loaded local OSF v1 study: ${parsed.title}`;
+          activateStudy(parsed, notice, unverified);
         })
         .catch((err: unknown) => {
           const msg = err instanceof Error ? err.message : String(err);
-          setLoadNotice(`Could not load ${file.name}: ${msg}`);
+          reportLoadFailure(`Could not load ${file.name}: ${msg}`);
         });
     },
-    [activateStudy],
+    [activateStudy, reportLoadFailure],
   );
 
   const onDragOver = (event: DragEvent<HTMLDivElement>) => {
@@ -127,7 +154,7 @@ export function App() {
 
   useEffect(() => {
     if (!study) return;
-    const next = stateToHash(state);
+    const next = stateToHash(state, study.id);
     const current = window.location.hash || "#";
     if (current !== next) {
       window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}${next}`);
@@ -140,12 +167,22 @@ export function App() {
   useEffect(() => {
     if (!study) return;
     const onHash = () => {
-      const next = stateFromHash(study, window.location.hash);
-      setState((prev) => (stateToHash(prev) === stateToHash(next) ? prev : next));
+      if (!isExplorerHash(window.location.hash)) return;
+      const requested = studyIdFromHash(window.location.hash);
+      const target = (requested && studies.find((item) => item.id === requested)) || study;
+      if (target.id !== study.id) setActiveStudyId(target.id);
+      const next = stateFromHash(target, window.location.hash);
+      setState((prev) => (stateToHash(prev, target.id) === stateToHash(next, target.id) ? prev : next));
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
-  }, [study]);
+  }, [study, studies]);
+
+  useEffect(() => {
+    if (!skipNonce) return;
+    const target = document.getElementById("reading");
+    if (target instanceof HTMLElement) target.focus();
+  }, [skipNonce]);
 
   const books = useMemo(() => {
     if (!study) return [];
@@ -169,6 +206,7 @@ export function App() {
           topicId,
           passageId: topic?.passages[0]?.id ?? null,
           query: "",
+          book: null,
           locationId: null,
           layer: "scripture",
         }),
@@ -195,6 +233,7 @@ export function App() {
         topicId: passage?.topicId ?? null,
         passageId: id,
         query: "",
+        book: null,
         locationId: null,
         layer: "scripture",
       });
@@ -229,18 +268,27 @@ export function App() {
 
   const passages = passagePool(study, state);
   const bridges = visibleBridges(study, state);
+  const chapterBridges = contextualBridges(study, state);
   const voices = visibleVoices(study, state);
   const parallels = visibleParallels(study, state);
   const emphasis = emphasisedLocationIds(study, state);
   const topic = study.topics.find((item) => item.id === state.topicId);
   const place = study.locations.find((item) => item.id === state.locationId);
+  const passageWord = passages.length === 1 ? "passage" : "passages";
   const status = place
-    ? `Place – ${place.ancientName} · ${passages.length} ${passages.length === 1 ? "passage" : "passages"}`
-    : state.query.trim()
-      ? `Search – ${passages.length} ${passages.length === 1 ? "passage" : "passages"}`
-      : `Chapter – ${topic?.title ?? study.title}`;
+    ? `Place – ${place.ancientName} · ${passages.length} ${passageWord}`
+    : state.book
+      ? `Book – ${state.book} · ${passages.length} ${passageWord}`
+      : state.query.trim()
+        ? `Search – ${passages.length} ${passageWord}`
+        : `Chapter – ${topic?.title ?? study.title}`;
 
   const setLayer = (layer: LayerId) => setState((prev) => ({ ...prev, layer }));
+
+  const skipToPassage = useCallback(() => {
+    setState((prev) => (prev.layer === "scripture" ? prev : { ...prev, layer: "scripture" }));
+    setSkipNonce((nonce) => nonce + 1);
+  }, []);
 
   return (
     <div
@@ -253,6 +301,7 @@ export function App() {
         study={study}
         studies={studies}
         query={state.query}
+        book={state.book}
         books={books}
         theme={theme}
         onSelectStudy={(id) => {
@@ -261,17 +310,29 @@ export function App() {
             setActiveStudyId(picked.id);
             setState(stateFromHash(picked, ""));
             setLoadNotice(null);
+            setLoadError(false);
           }
         }}
         onLoadFile={handleLoadFile}
-        onQuery={(query) => setState((prev) => ensurePassage(study, { ...prev, query, locationId: null }))}
-        onBook={(book) => setState((prev) => ensurePassage(study, { ...prev, query: book, locationId: null, layer: "scripture" }))}
+        onQuery={(query) => setState((prev) => ensurePassage(study, { ...prev, query, book: null, locationId: null }))}
+        onBook={(book) =>
+          setState((prev) =>
+            ensurePassage(study, { ...prev, book: book || null, query: "", locationId: null, layer: "scripture" }),
+          )
+        }
         onTheme={() => setTheme((current) => (current === "dark" ? "light" : "dark"))}
+        onSkip={skipToPassage}
       />
       {loadNotice ? (
-        <div className="load-banner" role="status">
+        <div className={`load-banner${loadError ? " is-error" : ""}`} role={loadError ? "alert" : "status"}>
           <span>{loadNotice}</span>
-          <button type="button" onClick={() => setLoadNotice(null)}>
+          <button
+            type="button"
+            onClick={() => {
+              setLoadNotice(null);
+              setLoadError(false);
+            }}
+          >
             Dismiss
           </button>
         </div>
@@ -285,7 +346,7 @@ export function App() {
                 <button
                   type="button"
                   data-topic-id={item.id}
-                  aria-current={item.id === state.topicId && !state.query && !state.locationId ? "true" : undefined}
+                  aria-current={item.id === state.topicId && !state.query && !state.book && !state.locationId ? "true" : undefined}
                   onClick={() => selectTopic(item.id)}
                 >
                   <span>{item.number}</span>
@@ -303,7 +364,7 @@ export function App() {
                 key={item.id}
                 type="button"
                 data-topic-id={item.id}
-                aria-current={item.id === state.topicId && !state.query && !state.locationId ? "true" : undefined}
+                aria-current={item.id === state.topicId && !state.query && !state.book && !state.locationId ? "true" : undefined}
                 onClick={() => selectTopic(item.id)}
               >
                 {item.number} {item.title}
@@ -312,9 +373,9 @@ export function App() {
           </div>
           <div className="status-bar">
             <p>{status}</p>
-            {state.query || state.locationId ? (
+            {state.query || state.book || state.locationId ? (
               <button type="button" onClick={() => topic && selectTopic(topic.id)}>
-                {state.locationId ? copy.clearPlace : copy.clearSearch}
+                {state.locationId ? copy.clearPlace : state.book ? copy.clearBook : copy.clearSearch}
               </button>
             ) : null}
           </div>
@@ -349,12 +410,14 @@ export function App() {
                 selectedId={state.passageId}
                 onSelect={selectPassage}
                 onTheme={(themeName) =>
-                  setState((prev) => ensurePassage(study, { ...prev, query: themeName, locationId: null, layer: "scripture" }))
+                  setState((prev) =>
+                    ensurePassage(study, { ...prev, query: themeName, book: null, locationId: null, layer: "scripture" }),
+                  )
                 }
               />
             </Panel>
             <Panel id="words" title={copy.words} active={wide || state.layer === "words"} count={bridges.length}>
-              <BridgePanel study={study} bridges={bridges} onPassage={openPassage} />
+              <BridgePanel study={study} bridges={bridges} contextual={chapterBridges} onPassage={openPassage} />
             </Panel>
             <Panel id="rabbis" title={copy.rabbis} active={wide || state.layer === "rabbis"} count={voices.length}>
               <VoicePanel study={study} voices={voices} onPassage={openPassage} />
@@ -397,11 +460,7 @@ function Panel({
   children: ReactNode;
 }) {
   return (
-    <section
-      id={id === "scripture" ? "reading" : undefined}
-      className={`panel panel-${id}${active ? " active" : ""}`}
-      aria-label={title}
-    >
+    <section className={`panel panel-${id}${active ? " active" : ""}`} aria-label={title}>
       <header className="panel-head">
         <h2>{title}</h2>
         <span>{count}</span>
@@ -412,5 +471,5 @@ function Panel({
 }
 
 function emptyState(): ExplorerState {
-  return { topicId: null, passageId: null, query: "", locationId: null, layer: "scripture" };
+  return { topicId: null, passageId: null, query: "", book: null, locationId: null, layer: "scripture" };
 }

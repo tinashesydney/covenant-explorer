@@ -31,6 +31,8 @@ export const copy = {
   unpinnedHeading: "Named, and not pinned",
   clearPlace: "Show the whole chapter",
   clearSearch: "Clear search",
+  clearBook: "Show every book",
+  elsewhereInChapter: "Elsewhere in this chapter",
   readPassage: "Read this passage",
   hebrew: "Hebrew",
   septuagint: "Septuagint",

@@ -18,6 +18,6 @@ test("title, header, and readme brand the biblical workspace", () => {
   expect(app).toContain(" – ");
   expect(readme).toContain(phrase);
   expect(readme).toMatch(/Kaspa/);
-  expect(pkg.version).toBe("2.1.0");
+  expect(pkg.version).toBe("2.2.0");
   expect(pkg.description).toContain(phrase);
 });

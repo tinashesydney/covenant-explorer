@@ -6,6 +6,7 @@ export interface ExplorerState {
   topicId: string | null;
   passageId: string | null;
   query: string;
+  book: string | null;
   locationId: string | null;
   layer: LayerId;
 }
@@ -20,10 +21,13 @@ export function allPassages(study: Study): Passage[] {
   return study.topics.flatMap((topic) => topic.passages);
 }
 
+const HEBREW_POINTS = /[\u0591-\u05C7\u05F3\u05F4]/g;
+
 export function normalise(value: string): string {
   return value
     .toLowerCase()
     .normalize("NFD")
+    .replace(HEBREW_POINTS, "")
     .replace(/\p{M}/gu, "")
     .replace(/[’']/g, "'");
 }
@@ -92,6 +96,9 @@ export function searchPassageIds(study: Study, query: string): Set<string> {
 
 export function passagePool(study: Study, state: ExplorerState): Passage[] {
   let passages = allPassages(study);
+  if (state.book) {
+    passages = passages.filter((passage) => passage.book === state.book);
+  }
   if (state.locationId) {
     const location = study.locations.find((item) => item.id === state.locationId);
     const ids = new Set(location?.passageIds ?? []);
@@ -99,7 +106,7 @@ export function passagePool(study: Study, state: ExplorerState): Passage[] {
   } else if (state.query.trim()) {
     const ids = searchPassageIds(study, state.query);
     passages = passages.filter((passage) => ids.has(passage.id));
-  } else if (state.topicId) {
+  } else if (!state.book && state.topicId) {
     passages = passages.filter((passage) => passage.topicId === state.topicId);
   }
   if (state.locationId && state.query.trim()) {
@@ -128,32 +135,43 @@ function topicPassageIds(study: Study, topicId: string | null): Set<string> {
   );
 }
 
+export interface LinkedGroups<T> {
+  direct: T[];
+  contextual: T[];
+}
+
 function selectLinked<T extends { id: string; passageIds: string[] }>(
   study: Study,
   state: ExplorerState,
   items: T[],
   passage: Passage | undefined,
   listedOnPassage: (id: string) => boolean,
-): T[] {
+): LinkedGroups<T> {
   const query = state.query.trim();
   const poolIds = new Set(passagePool(study, state).map((item) => item.id));
   const linkedToPassage = (item: T) => (passage ? listedOnPassage(item.id) || item.passageIds.includes(passage.id) : false);
 
   if (query) {
     const hits = items.filter((item) => matchesQuery(item, query));
-    if (!passage) return hits;
-    return merge(hits, items.filter(linkedToPassage));
+    if (!passage) return { direct: hits, contextual: [] };
+    return { direct: merge(hits, items.filter(linkedToPassage)), contextual: [] };
   }
 
   if (state.locationId) {
-    return items.filter((item) => item.passageIds.some((id) => poolIds.has(id)) || linkedToPassage(item));
+    return {
+      direct: items.filter((item) => item.passageIds.some((id) => poolIds.has(id)) || linkedToPassage(item)),
+      contextual: [],
+    };
   }
 
-  if (!passage) return items;
+  if (!passage) return { direct: items, contextual: [] };
   const direct = items.filter(linkedToPassage);
-  if (direct.length) return direct;
+  const directIds = new Set(direct.map((item) => item.id));
   const topicIds = topicPassageIds(study, passage.topicId);
-  return items.filter((item) => item.passageIds.some((id) => topicIds.has(id)));
+  const contextual = items.filter(
+    (item) => !directIds.has(item.id) && item.passageIds.some((id) => topicIds.has(id)),
+  );
+  return { direct, contextual };
 }
 
 function merge<T extends { id: string }>(first: T[], second: T[]): T[] {
@@ -161,19 +179,40 @@ function merge<T extends { id: string }>(first: T[], second: T[]): T[] {
   return [...first, ...second.filter((item) => !seen.has(item.id))];
 }
 
-export function visibleBridges(study: Study, state: ExplorerState): WordBridge[] {
+function primaryLinked<T extends { id: string }>(groups: LinkedGroups<T>, state: ExplorerState, hasPassage: boolean): T[] {
+  if (!hasPassage || state.query.trim() || state.locationId) return groups.direct;
+  return groups.direct.length ? groups.direct : groups.contextual;
+}
+
+export function linkedBridges(study: Study, state: ExplorerState): LinkedGroups<WordBridge> {
   const passage = passageById(study, state.passageId);
   return selectLinked(study, state, study.wordBridges, passage, (id) => passage?.wordBridgeIds.includes(id) ?? false);
 }
 
+export function visibleBridges(study: Study, state: ExplorerState): WordBridge[] {
+  return linkedBridges(study, state).direct;
+}
+
+export function contextualBridges(study: Study, state: ExplorerState): WordBridge[] {
+  return linkedBridges(study, state).contextual;
+}
+
 export function visibleVoices(study: Study, state: ExplorerState): RabbinicVoice[] {
   const passage = passageById(study, state.passageId);
-  return selectLinked(study, state, study.rabbinicVoices, passage, (id) => passage?.rabbinicIds.includes(id) ?? false);
+  const groups = selectLinked(study, state, study.rabbinicVoices, passage, (id) => passage?.rabbinicIds.includes(id) ?? false);
+  return primaryLinked(groups, state, Boolean(passage));
 }
 
 export function visibleParallels(study: Study, state: ExplorerState): AncientParallel[] {
   const passage = passageById(study, state.passageId);
-  return selectLinked(study, state, study.ancientParallels, passage, (id) => passage?.parallelIds.includes(id) ?? false);
+  const groups = selectLinked(
+    study,
+    state,
+    study.ancientParallels,
+    passage,
+    (id) => passage?.parallelIds.includes(id) ?? false,
+  );
+  return primaryLinked(groups, state, Boolean(passage));
 }
 
 export function emphasisedLocationIds(study: Study, state: ExplorerState): string[] {
@@ -194,11 +233,25 @@ export function visibleLocations(study: Study, state: ExplorerState): Location[]
   return emphasised.length ? emphasised : study.locations;
 }
 
-export function stateToHash(state: ExplorerState): string {
+const HASH_KEYS = ["study", "topic", "passage", "q", "place", "layer", "book"] as const;
+
+export function studyIdFromHash(hash: string): string | null {
+  const id = new URLSearchParams(hash.replace(/^#/, "")).get("study");
+  return id || null;
+}
+
+export function isExplorerHash(hash: string): boolean {
+  const params = new URLSearchParams(hash.replace(/^#/, ""));
+  return HASH_KEYS.some((key) => params.has(key));
+}
+
+export function stateToHash(state: ExplorerState, studyId?: string | null): string {
   const params = new URLSearchParams();
+  if (studyId) params.set("study", studyId);
   if (state.topicId) params.set("topic", state.topicId);
   if (state.passageId) params.set("passage", state.passageId);
   if (state.query.trim()) params.set("q", state.query.trim());
+  if (state.book) params.set("book", state.book);
   if (state.locationId) params.set("place", state.locationId);
   if (state.layer !== "scripture") params.set("layer", state.layer);
   const value = params.toString();
@@ -212,6 +265,7 @@ export function stateFromHash(study: Study, hash: string): ExplorerState {
     topicId: params.get("topic") || firstTopic?.id || null,
     passageId: params.get("passage") || firstTopic?.passages[0]?.id || null,
     query: params.get("q") ?? "",
+    book: params.get("book"),
     locationId: params.get("place"),
     layer: isLayer(params.get("layer")) ? (params.get("layer") as LayerId) : "scripture",
   };

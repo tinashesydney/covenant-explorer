@@ -1,11 +1,13 @@
 import { useRef } from "react";
 import { copy } from "../copy";
 import type { Study } from "../types";
+import { StudyStatus } from "./StudyStatus";
 
 interface HeaderProps {
   study: Study;
   studies: Study[];
   query: string;
+  book: string | null;
   books: string[];
   theme: "light" | "dark";
   onSelectStudy: (id: string) => void;
@@ -13,12 +15,14 @@ interface HeaderProps {
   onQuery: (value: string) => void;
   onBook: (book: string) => void;
   onTheme: () => void;
+  onSkip: () => void;
 }
 
 export function Header({
   study,
   studies,
   query,
+  book,
   books,
   theme,
   onSelectStudy,
@@ -26,12 +30,20 @@ export function Header({
   onQuery,
   onBook,
   onTheme,
+  onSkip,
 }: HeaderProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   return (
     <header className="site-header">
-      <a className="skip" href="#reading">
+      <a
+        className="skip"
+        href="#reading"
+        onClick={(event) => {
+          event.preventDefault();
+          onSkip();
+        }}
+      >
         Skip to the passage
       </a>
       <div className="header-inner">
@@ -43,6 +55,7 @@ export function Header({
           <h1>{copy.appName}</h1>
           <p className="brand-subtitle">{copy.appSubtitle}</p>
           <p className="subtitle">{study.subtitle}</p>
+          <StudyStatus study={study} />
         </div>
         <div className="header-tools">
           <label className="study-pick">
@@ -74,10 +87,8 @@ export function Header({
             <span>{copy.bookLabel}</span>
             <select
               aria-label="Search by book"
-              value=""
-              onChange={(event) => {
-                if (event.target.value) onBook(event.target.value);
-              }}
+              value={book ?? ""}
+              onChange={(event) => onBook(event.target.value)}
             >
               <option value="">{copy.bookLabel}</option>
               {books.map((book) => (

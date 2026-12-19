@@ -25,7 +25,7 @@ export function ScripturePanel({ passages, selectedId, onSelect, onTheme }: Scri
   return (
     <>
       {passage ? (
-        <article className="reading" id="reading" data-passage-id={passage.id}>
+        <article className="reading" id="reading" tabIndex={-1} data-passage-id={passage.id}>
           <div className="reading-nav">
             <button type="button" onClick={() => previous && onSelect(previous.id)} disabled={!previous}>
               {copy.previous}
@@ -60,7 +60,9 @@ export function ScripturePanel({ passages, selectedId, onSelect, onTheme }: Scri
           ) : null}
         </article>
       ) : (
-        <p className="empty">{copy.noPassage}</p>
+        <p className="empty" id="reading" tabIndex={-1}>
+          {copy.noPassage}
+        </p>
       )}
       <h3 className="chain-label">{copy.chainLabel}</h3>
       <ol className="chain">
