@@ -22,6 +22,13 @@ import {
 import { loadBundledStudy, studyCatalog } from "./lib/load";
 import { createStudyLoadController } from "./lib/load-controller";
 import { isAbortError, loadRemoteStudy, loadStudy, MAX_STUDY_BYTES, type StudyIssue } from "./lib/osf";
+import {
+  createTrailingScheduler,
+  LOCATION_REPLACE_DELAY_MS,
+  replaceLocationHref,
+  THEME_STORAGE_KEY,
+  writeLocalStorage,
+} from "./lib/safe-browser";
 import { nextRovingIndex } from "./lib/script";
 import { buildStudyIndex, selectStudy } from "./lib/study-index";
 import type { Study } from "./types";
@@ -38,8 +45,7 @@ function useWideLayout(): boolean {
 }
 
 function rabbinicTitle(study: Study): string {
-  if ((study.origin === "remote" || study.origin === "local") && !study.rabbinicVerified) return copy.rabbisPlain;
-  return copy.rabbis;
+  return study.rabbinicVerified ? copy.rabbis : copy.rabbisPlain;
 }
 
 function loadedNotice(study: Study, where: "external" | "local"): string {
@@ -209,7 +215,7 @@ export function App() {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    localStorage.setItem("covenant-explorer-theme", theme);
+    writeLocalStorage(THEME_STORAGE_KEY, theme);
   }, [theme]);
 
   useEffect(() => {
@@ -222,11 +228,12 @@ export function App() {
     }
     url.hash = next === "#" ? "" : next;
     const nextHref = `${url.pathname}${url.search}${url.hash}`;
-    const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-    if (current !== nextHref) window.history.replaceState(null, "", nextHref);
     const passage = study.topics.flatMap((topic) => topic.passages).find((item) => item.id === state.passageId);
     const brandedName = `${copy.appName} – ${copy.appSubtitle}`;
     document.title = passage ? `${passage.reference} · ${brandedName}` : brandedName;
+    const scheduler = createTrailingScheduler(LOCATION_REPLACE_DELAY_MS, replaceLocationHref);
+    scheduler.schedule(nextHref);
+    return () => scheduler.cancel();
   }, [state, study, holdHash]);
 
   useEffect(() => {

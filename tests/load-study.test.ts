@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
+import { evidenceHeadline } from "../src/lib/evidence";
 import { passagePool, stateForIncomingStudy, stateFromHash } from "../src/lib/explore";
 import { canonicalContentHash, loadStudy, MAX_STUDY_BYTES, parseStudyPayload, readResponseTextCapped } from "../src/lib/osf";
 import { readBundledStudies } from "./bundled-studies";
@@ -53,7 +54,20 @@ test("external studies are namespaced and a matching pin is labelled pin verifie
   expect(loaded.study.originalId).toBe("external-test");
   expect(loaded.study.sourceHost).toBe("example.org");
   expect(loaded.study.integrity).toBe("pin-verified");
-  expect(loaded.study.rabbinicVerified).toBe(true);
+  expect(loaded.study.rabbinicVerified).toBe(false);
+  expect(evidenceHeadline(loaded.study)).toBe("Evidence: claimed by file");
+  expect(evidenceHeadline(loaded.study)).not.toBe("Evidence: checked");
+});
+
+test("only a built-in study can be marked rabbinic verified", async () => {
+  const payload = structuredClone(minimalExternal);
+  payload.content_hash = canonicalContentHash(payload);
+  const text = JSON.stringify(payload);
+  const builtin = await loadStudy(text, "builtin");
+  const local = await loadStudy(text, "local");
+  expect(builtin.ok && builtin.study.rabbinicVerified).toBe(true);
+  expect(local.ok && local.study.rabbinicVerified).toBe(false);
+  if (local.ok) expect(evidenceHeadline(local.study)).toBe("Evidence: claimed by file");
 });
 
 test("a sha256 pin mismatch blocks the load", async () => {

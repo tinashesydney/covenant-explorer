@@ -11,7 +11,6 @@ import type {
   Topic,
   WordBridge,
 } from "../types";
-import { evidenceTone } from "./evidence";
 import { indexToLineColumn, locatePointer, locatePointers } from "./json-location";
 import type { SchemaFailure } from "./osf-validate";
 import { sha256Hex } from "./sha256";
@@ -107,6 +106,9 @@ function serializeNumber(value: number): string {
   if (!Number.isFinite(value)) {
     throw new TypeError("JSON canonicalization rejects non-finite numbers.");
   }
+  if (Number.isInteger(value) && !Number.isSafeInteger(value)) {
+    throw new TypeError("JSON canonicalization rejects unsafe integers.");
+  }
   return JSON.stringify(value === 0 ? 0 : value);
 }
 
@@ -145,11 +147,9 @@ export function canonicalize(value: unknown): string {
  * so the digest matches scripture-verify and the hashes stored on bundled studies.
  */
 export function canonicalContentHash(study: Record<string, unknown>): string {
-  const canonical: Record<string, unknown> = {};
-  for (const key of Object.keys(study)) {
-    if (key === "content_hash" || key === "evidence") continue;
-    canonical[key] = study[key];
-  }
+  const canonical = Object.fromEntries(
+    Object.entries(study).filter(([key]) => key !== "content_hash" && key !== "evidence"),
+  );
   return `sha256:${sha256Hex(canonicalize(canonical))}`;
 }
 
@@ -515,7 +515,7 @@ function namespaceExternal(study: Study, raw: Record<string, unknown>, origin: S
 
 function finishStudy(study: Study, origin: StudyOrigin): void {
   study.origin = study.origin ?? origin;
-  study.rabbinicVerified = evidenceTone(study) === "checked";
+  study.rabbinicVerified = origin === "builtin";
 }
 
 /**
@@ -661,6 +661,7 @@ function inCidrV4(ip: number, base: number, bits: number): boolean {
 const IPV4_BLOCKLIST: Array<[number, number]> = [
   [parseIPv4("0.0.0.0")!, 8],
   [parseIPv4("10.0.0.0")!, 8],
+  [parseIPv4("100.64.0.0")!, 10],
   [parseIPv4("127.0.0.0")!, 8],
   [parseIPv4("169.254.0.0")!, 16],
   [parseIPv4("172.16.0.0")!, 12],
@@ -705,6 +706,7 @@ function ipv6Matches(host: number[], network: number[], bits: number): boolean {
 }
 
 function blockedIPv6(groups: number[]): boolean {
+  if (groups.every((part) => part === 0)) return true;
   const v4Mapped =
     groups[0] === 0 &&
     groups[1] === 0 &&
@@ -722,10 +724,19 @@ function blockedIPv6(groups: number[]): boolean {
   return false;
 }
 
-/** True for loopback, private, link-local, and unspecified addresses. Digit-leading public names are not addresses. */
+/** True for loopback, private, link-local, unspecified, and single-label hosts. Digit-leading public names are not addresses. */
 export function isBlockedStudyHost(hostname: string): boolean {
   const host = normaliseHost(hostname);
-  if (!host || host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) return true;
+  if (
+    !host ||
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    host.endsWith(".lan")
+  ) {
+    return true;
+  }
   const ipv4 = parseIPv4(host);
   if (ipv4 != null) return blockedIPv4(ipv4);
   if (host.includes(":")) {
@@ -733,7 +744,7 @@ export function isBlockedStudyHost(hostname: string): boolean {
     if (!ipv6) return true;
     return blockedIPv6(ipv6);
   }
-  return false;
+  return !host.includes(".");
 }
 
 /**

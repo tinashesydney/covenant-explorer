@@ -210,8 +210,8 @@ export function MapPanel({ study, emphasis, activeId, visible, theme, onPlace, o
     let cancelled = false;
     const base = import.meta.env.BASE_URL;
     Promise.all([
-      fetch(`${base}geo/ane_10m_land.geojson`).then(readGeoJson),
-      fetch(`${base}geo/ane_10m_waters.geojson`).then(readGeoJson),
+      fetch(`${base}geo/ane_10m_land.geojson`, { credentials: "omit", referrerPolicy: "no-referrer" }).then(readGeoJson),
+      fetch(`${base}geo/ane_10m_waters.geojson`, { credentials: "omit", referrerPolicy: "no-referrer" }).then(readGeoJson),
     ])
       .then(([landData, waterData]) => {
         if (cancelled || !mapRef.current) return;

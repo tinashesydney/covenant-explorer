@@ -29,6 +29,7 @@ export const copy = {
   noScrolls: "No scroll or Second Temple card is tied to this selection. Gibeon opens Josephus. Search the Damascus Document or the Community Rule for the others.",
   openSefaria: "Open on Sefaria",
   openSource: "Open the source",
+  openClaimedSource: "Open source",
   unpinnedHeading: "Named, and not pinned",
   clearPlace: "Show the whole chapter",
   clearSearch: "Clear search",

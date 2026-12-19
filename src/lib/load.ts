@@ -29,7 +29,11 @@ export function bundledStudyUrl(file: string): string {
 export async function loadBundledStudy(id: string, signal?: AbortSignal): Promise<Study> {
   const item = studyCatalog().find((entry) => entry.id === id);
   if (!item) throw new Error(`Unknown built-in study ${id}.`);
-  const response = await fetch(bundledStudyUrl(item.file), { signal });
+  const response = await fetch(bundledStudyUrl(item.file), {
+    signal,
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+  });
   if (!response.ok) throw new Error(`Could not load ${item.title} (${response.status}).`);
   const text = await readResponseTextCapped(response, signal);
   const result = await loadStudy(text, "builtin");

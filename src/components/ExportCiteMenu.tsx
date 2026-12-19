@@ -5,6 +5,8 @@ import { copyText } from "../lib/clipboard";
 import { rememberedStudySource } from "../lib/osf";
 import type { Study } from "../types";
 
+export const REVOKE_OBJECT_URL_DELAY_MS = 1000;
+
 function downloadOsf(study: Study): void {
   const text = rememberedStudySource(study.id) ?? "";
   const blob = new Blob([text], { type: "application/json" });
@@ -16,7 +18,7 @@ function downloadOsf(study: Study): void {
   document.body.append(link);
   link.click();
   link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  window.setTimeout(() => URL.revokeObjectURL(url), REVOKE_OBJECT_URL_DELAY_MS);
 }
 
 export function ExportCiteMenu({ study, hash }: { study: Study; hash: string }) {
