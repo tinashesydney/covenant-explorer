@@ -121,10 +121,10 @@ a { color: var(--gold-ink); }
   color: var(--gold-on-navy);
 }
 
-.search input, .book-pick select, .theme-toggle {
+.search input, .book-pick select, .study-pick select, .theme-toggle {
   border: 1px solid transparent;
   border-radius: 999px;
-  background: var(--cream);
+  background-color: var(--cream);
   color: #1c1914;
   min-height: 44px;
 }
@@ -134,7 +134,7 @@ a { color: var(--gold-ink); }
   padding: 0 16px;
 }
 
-.book-pick select, .theme-toggle { padding: 0 14px; }
+.book-pick select, .study-pick select, .theme-toggle { padding: 0 14px; }
 
 .theme-toggle { white-space: nowrap; }
 
@@ -637,6 +637,24 @@ a { color: var(--gold-ink); }
   align-items: center;
   gap: 0.4rem;
   font-size: 0.85rem;
+}
+
+/* Header selects inherit the bar's cream ink. Without an explicit fill,
+   color, and color-scheme, Chrome and Safari paint a light grey native
+   control and the selected study name fails contrast. Keep the closed
+   control and the option menu on parchment with dark ink. */
+.study-pick select,
+.book-pick select {
+  background-color: var(--cream);
+  color: #1c1914;
+  color-scheme: light;
+}
+
+.study-pick select option,
+.book-pick select option {
+  background-color: #fbf6e9;
+  color: #1c1914;
+  color-scheme: light;
 }
 .load-banner {
   display: flex;
