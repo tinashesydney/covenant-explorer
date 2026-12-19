@@ -605,19 +605,20 @@ a { color: var(--gold-ink); }
   .site-footer .integrity-block { flex-basis: 100%; }
 
   .copyright-notice, .licence { margin: 0; }
-}
 
-@media (min-width: 1100px) and (max-height: 760px) {
-  .app-shell {
+  /* Error banner or validation panel: keep a 24rem reading floor and let the page scroll. */
+  .app-shell:has(.load-banner),
+  .app-shell:has(.validation-panel) {
     height: auto;
     min-height: 100dvh;
     overflow: visible;
   }
 
-  .workspace {
-    flex: 1 0 32rem;
-    height: 32rem;
-    min-height: 32rem;
+  .app-shell:has(.load-banner) .workspace,
+  .app-shell:has(.validation-panel) .workspace {
+    flex: 1 0 24rem;
+    height: auto;
+    min-height: 24rem;
     overflow: hidden;
   }
 }

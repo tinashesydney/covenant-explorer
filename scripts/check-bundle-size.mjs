@@ -29,6 +29,7 @@ if (!entryPath) {
 const ENTRY_LIMIT = 300 * 1024;
 const CHUNK_LIMIT = 500 * 1024;
 let failed = false;
+let sawUcs2 = false;
 
 for (const file of files) {
   const size = statSync(file).size;
@@ -41,6 +42,17 @@ for (const file of files) {
     console.error(`${file} is ${kb} kB, over the ${limit / 1024} kB ${kind} budget.`);
     failed = true;
   }
+  const text = readFileSync(file, "utf8");
+  if (text.includes("ajv/dist/runtime") || /require\(["']ajv\/dist\/runtime/.test(text)) {
+    console.error(`${file} still imports an Ajv CommonJS runtime helper.`);
+    failed = true;
+  }
+  if ((text.includes("55296") && text.includes("64512")) || text.includes("0xd800")) sawUcs2 = true;
+}
+
+if (!sawUcs2) {
+  console.error("Production bundle is missing the inlined ucs2length helper.");
+  failed = true;
 }
 
 if (failed) process.exit(1);
