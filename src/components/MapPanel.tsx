@@ -319,7 +319,7 @@ export function MapPanel({ study, emphasis, activeId, visible, theme, onPlace, o
 
   return (
     <>
-      <div ref={frameRef} className="map-frame" role="region" aria-label={copy.map} />
+      <div ref={frameRef} className="map-frame" />
       <p className="map-note">{copy.mapNote}</p>
       <h3 className="chain-label">{copy.map}</h3>
       <ul className="place-list">

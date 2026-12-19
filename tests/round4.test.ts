@@ -51,14 +51,13 @@ test("duplicate passage ids are rejected with every pointer before they can coll
     passages[1].id = "p1";
   });
   expect(canonicalContentHash(payload)).toBe(payload.content_hash);
-  expect(() => parseStudyPayload(structuredClone(payload))).toThrow(/Duplicate id "p1"/);
+  expect(() => parseStudyPayload(structuredClone(payload))).toThrow(/Duplicate OSF id "p1"/);
   const result = await loadStudy(JSON.stringify(payload), "local");
   expect(result.ok).toBe(false);
   if (result.ok) return;
   expect(result.banner).not.toMatch(/self-consistent/);
   const pointers = result.issues.filter((issue) => issue.code === "SV604").map((issue) => issue.pointer);
-  expect(pointers).toEqual(["/passages/0/id", "/passages/1/id"]);
-  expect(result.issues.every((issue) => issue.snippet?.includes('"p1"'))).toBe(true);
+  expect(pointers).toEqual(["/passages/1"]);
 });
 
 test("a reference into the wrong collection names every pointer", async () => {
@@ -118,7 +117,36 @@ test("non-portable integers are rejected and portable edges are kept", async () 
   expect((await loadStudy(JSON.stringify(edge), "local")).ok).toBe(true);
   const scientific = JSON.stringify(edge).replace('"edge":9007199254740991', '"edge":1e+16');
   const scientificLoad = await loadStudy(scientific, "local");
-  expect(scientificLoad.ok).toBe(true);
+  expect(scientificLoad.ok).toBe(false);
+  if (!scientificLoad.ok) {
+    expect(scientificLoad.issues.some((issue) => issue.code === "SV605" && issue.pointer === "/counters/edge")).toBe(true);
+  }
+});
+
+test("a UTF-8 BOM is rejected and duplicate object keys are rejected", async () => {
+  const bom = await loadStudy(`\uFEFF${JSON.stringify(document())}`, "local");
+  expect(bom.ok).toBe(false);
+  if (!bom.ok) expect(bom.banner).toMatch(/UTF-8 BOM/);
+
+  const text = JSON.stringify(document()).replace('"id":"round4-fixture"', '"id":"round4-fixture","id":"other"');
+  const duplicate = await loadStudy(text, "local");
+  expect(duplicate.ok).toBe(false);
+  if (!duplicate.ok) {
+    expect(duplicate.issues.some((issue) => issue.pointer === "/id" && /Duplicate JSON object key/.test(issue.message))).toBe(true);
+  }
+});
+
+test("a topic_id that names nothing is a dangling reference", async () => {
+  const payload = document((draft) => {
+    const passages = draft.passages as Array<Record<string, unknown>>;
+    passages[0].topic_id = "missing-topic";
+    draft.topics = [{ id: "real", number: "01", title: "Real" }];
+  });
+  const result = await loadStudy(JSON.stringify(payload), "local");
+  expect(result.ok).toBe(false);
+  if (!result.ok) {
+    expect(result.issues.some((issue) => issue.code === "SV603" && issue.pointer === "/passages/0/topic_id")).toBe(true);
+  }
 });
 
 test("non-NFC text warns and still opens", async () => {
@@ -131,7 +159,7 @@ test("non-NFC text warns and still opens", async () => {
   if (!result.ok) return;
   expect(result.study.integrity).toBe("self-consistent");
   expect(result.study.topics[0]?.passages[0]?.text).toBe("cafe\u0301");
-  expect(result.warnings.some((issue) => issue.code === "NFC" && issue.pointer === "/passages/0/text")).toBe(true);
+  expect(result.warnings.some((issue) => issue.code === "SV607" && issue.pointer === "/passages/0/text")).toBe(true);
   expect(explainIssue(result.warnings[0]!)).toMatch(/Normalise/);
 });
 

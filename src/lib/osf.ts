@@ -14,11 +14,14 @@ import type {
 import { indexToLineColumn, locatePointer, locatePointers } from "./json-location";
 import type { SchemaFailure } from "./osf-validate";
 import { MAX_STUDY_BYTES, StudySizeError } from "./osf-limits";
+import { evidenceTone } from "./evidence";
 import {
+  duplicateKeyFindings,
   integerFindings,
   jsonContainerDepth,
   lintOsfSemantics,
   MAX_JSON_DEPTH,
+  utf8BomFinding,
   type RawFinding,
 } from "./osf-semantics";
 import { sha256Hex } from "./sha256";
@@ -159,6 +162,166 @@ export function canonicalize(value: unknown): string {
  * SHA-256 of the RFC 8785 form of the study, excluding `content_hash` and `evidence`
  * so the digest matches scripture-verify and the hashes stored on bundled studies.
  */
+type LegacyNode =
+  | null
+  | boolean
+  | string
+  | { num: string }
+  | LegacyNode[]
+  | { obj: Array<[string, LegacyNode]> };
+
+function legacyFromText(text: string): string {
+  let i = 0;
+  const skip = () => {
+    while (i < text.length && " \t\r\n".includes(text[i])) i += 1;
+  };
+  const readString = (): string => {
+    i += 1;
+    let value = "";
+    while (i < text.length) {
+      const char = text[i];
+      if (char === '"') {
+        i += 1;
+        return value;
+      }
+      if (char === "\\") {
+        const next = text[i + 1];
+        const named: Record<string, string> = { '"': '"', "\\": "\\", "/": "/", b: "\b", f: "\f", n: "\n", r: "\r", t: "\t" };
+        if (next === "u") {
+          value += String.fromCharCode(Number.parseInt(text.slice(i + 2, i + 6), 16));
+          i += 6;
+          continue;
+        }
+        value += named[next] ?? next ?? "";
+        i += 2;
+        continue;
+      }
+      value += char;
+      i += 1;
+    }
+    return value;
+  };
+  const parse = (): LegacyNode => {
+    skip();
+    const char = text[i];
+    if (char === "{") return parseObject();
+    if (char === "[") return parseArray();
+    if (char === '"') return readString();
+    if (text.startsWith("true", i)) {
+      i += 4;
+      return true;
+    }
+    if (text.startsWith("false", i)) {
+      i += 5;
+      return false;
+    }
+    if (text.startsWith("null", i)) {
+      i += 4;
+      return null;
+    }
+    const start = i;
+    if (text[i] === "-") i += 1;
+    while (i < text.length && text[i] >= "0" && text[i] <= "9") i += 1;
+    if (text[i] === ".") {
+      i += 1;
+      while (i < text.length && text[i] >= "0" && text[i] <= "9") i += 1;
+    }
+    if (text[i] === "e" || text[i] === "E") {
+      i += 1;
+      if (text[i] === "+" || text[i] === "-") i += 1;
+      while (i < text.length && text[i] >= "0" && text[i] <= "9") i += 1;
+    }
+    return { num: text.slice(start, i) };
+  };
+  const parseObject = (): LegacyNode => {
+    i += 1;
+    const obj: Array<[string, LegacyNode]> = [];
+    skip();
+    if (text[i] === "}") {
+      i += 1;
+      return { obj };
+    }
+    while (i < text.length) {
+      skip();
+      const key = readString();
+      skip();
+      if (text[i] === ":") i += 1;
+      obj.push([key, parse()]);
+      skip();
+      if (text[i] === ",") {
+        i += 1;
+        continue;
+      }
+      if (text[i] === "}") {
+        i += 1;
+        break;
+      }
+      break;
+    }
+    return { obj };
+  };
+  const parseArray = (): LegacyNode => {
+    i += 1;
+    const items: LegacyNode[] = [];
+    skip();
+    if (text[i] === "]") {
+      i += 1;
+      return items;
+    }
+    while (i < text.length) {
+      items.push(parse());
+      skip();
+      if (text[i] === ",") {
+        i += 1;
+        continue;
+      }
+      if (text[i] === "]") {
+        i += 1;
+        break;
+      }
+      break;
+    }
+    return items;
+  };
+  const emit = (node: LegacyNode): string => {
+    if (node === null) return "null";
+    if (typeof node === "boolean") return node ? "true" : "false";
+    if (typeof node === "string") return JSON.stringify(node);
+    if (Array.isArray(node)) return `[${node.map((item) => emit(item)).join(",")}]`;
+    if ("num" in node) return node.num;
+    const entries = [...node.obj].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+    return `{${entries.map(([key, value]) => `${JSON.stringify(key)}:${emit(value)}`).join(",")}}`;
+  };
+  const root = parse();
+  if (root && typeof root === "object" && "obj" in root) {
+    root.obj = root.obj.filter(([key]) => key !== "content_hash" && key !== "evidence");
+  }
+  return emit(root);
+}
+
+export type ContentHashStatus = "match" | "mismatch" | "legacy" | "unhashable" | "absent";
+
+/** Hash agreement with scripture-verify. A pure integer past 2^53-1 cannot be hashed. */
+export function contentHashStatus(text: string, study: Record<string, unknown>): ContentHashStatus {
+  if (integerFindings(text).some((item) => /integer -?\d+ is outside/.test(item.message))) return "unhashable";
+  let digest: string;
+  try {
+    digest = canonicalContentHash(study);
+  } catch {
+    return "unhashable";
+  }
+  const actual = study.content_hash;
+  if (typeof actual !== "string") return "absent";
+  if (actual === digest) return "match";
+  try {
+    const legacy = `sha256:${sha256Hex(legacyFromText(text))}`;
+    if (actual === legacy) return "legacy";
+  } catch {
+    return "unhashable";
+  }
+  return "mismatch";
+}
+
 export function canonicalContentHash(study: Record<string, unknown>): string {
   const canonical = Object.fromEntries(
     Object.entries(study).filter(([key]) => key !== "content_hash" && key !== "evidence"),
@@ -357,9 +520,9 @@ function stringList(value: unknown): string[] {
   return Array.isArray(value) ? value.map(String) : [];
 }
 
-function firstList(source: Record<string, unknown>, snake: string, camel: string): string[] {
+function firstList(source: Record<string, unknown>, snake: string, camel: string, osf = false): string[] {
   if (Array.isArray(source[snake])) return stringList(source[snake]);
-  if (Array.isArray(source[camel])) return stringList(source[camel]);
+  if (!osf && Array.isArray(source[camel])) return stringList(source[camel]);
   return [];
 }
 
@@ -383,6 +546,7 @@ function freshTopicId(used: Set<string>, base: string): string {
 }
 
 function normalizeOsf(obj: Record<string, unknown>): Study {
+  const osf = obj.osf_version === "1.0";
   const rights = (obj.rights && typeof obj.rights === "object" ? obj.rights : {}) as Record<string, unknown>;
   const evidenceRaw = (obj.evidence && typeof obj.evidence === "object" ? obj.evidence : null) as Record<
     string,
@@ -392,7 +556,7 @@ function normalizeOsf(obj: Record<string, unknown>): Study {
   const rawPassages = Array.isArray(obj.passages) ? (obj.passages as Record<string, unknown>[]) : [];
   const passages: Passage[] = rawPassages.map((p, idx) => ({
     id: String(p.id ?? `p-${idx + 1}`),
-    topicId: String(p.topic_id ?? p.topicId ?? ""),
+    topicId: String(osf ? (p.topic_id ?? "") : (p.topic_id ?? p.topicId ?? "")),
     reference: String(p.reference ?? ""),
     book: String(p.book ?? "Scripture"),
     translation: String(p.translation ?? rights.scripture_translation ?? "Public Domain"),
@@ -400,10 +564,10 @@ function normalizeOsf(obj: Record<string, unknown>): Study {
     lead: String(p.lead ?? ""),
     text: String(p.text ?? ""),
     themes: stringList(p.themes),
-    locationIds: firstList(p, "location_ids", "locationIds"),
-    wordBridgeIds: firstList(p, "word_bridge_ids", "wordBridgeIds"),
-    rabbinicIds: firstList(p, "rabbinic_ids", "rabbinicIds"),
-    parallelIds: firstList(p, "parallel_ids", "parallelIds"),
+    locationIds: firstList(p, "location_ids", "locationIds", osf),
+    wordBridgeIds: firstList(p, "word_bridge_ids", "wordBridgeIds", osf),
+    rabbinicIds: firstList(p, "rabbinic_ids", "rabbinicIds", osf),
+    parallelIds: firstList(p, "parallel_ids", "parallelIds", osf),
   }));
 
   const rawTopics = Array.isArray(obj.topics) ? (obj.topics as Record<string, unknown>[]) : [];
@@ -429,7 +593,7 @@ function normalizeOsf(obj: Record<string, unknown>): Study {
 
   const rawWords = Array.isArray(obj.word_studies)
     ? (obj.word_studies as Record<string, unknown>[])
-    : Array.isArray(obj.wordBridges)
+    : !osf && Array.isArray(obj.wordBridges)
       ? (obj.wordBridges as Record<string, unknown>[])
       : [];
 
@@ -437,9 +601,9 @@ function normalizeOsf(obj: Record<string, unknown>): Study {
     id: String(w.id ?? `wb-${idx + 1}`),
     title: String(w.title ?? ""),
     summary: String(w.summary ?? ""),
-    relationshipType: asRelationship(w.relationship_type ?? w.relationshipType),
+    relationshipType: asRelationship(osf ? w.relationship_type : (w.relationship_type ?? w.relationshipType)),
     keywords: stringList(w.keywords),
-    passageIds: firstList(w, "passage_ids", "passageIds"),
+    passageIds: firstList(w, "passage_ids", "passageIds", osf),
     steps: Array.isArray(w.steps)
       ? (w.steps as Record<string, unknown>[]).map((s) => ({
           role: asRole(s.role),
@@ -455,7 +619,7 @@ function normalizeOsf(obj: Record<string, unknown>): Study {
 
   const rawRabbinic = Array.isArray(obj.rabbinic_notes)
     ? (obj.rabbinic_notes as Record<string, unknown>[])
-    : Array.isArray(obj.rabbinicVoices)
+    : !osf && Array.isArray(obj.rabbinicVoices)
       ? (obj.rabbinicVoices as Record<string, unknown>[])
       : [];
 
@@ -466,20 +630,20 @@ function normalizeOsf(obj: Record<string, unknown>): Study {
     work: String(r.work ?? ""),
     edition: String(r.edition ?? ""),
     summary: String(r.summary ?? ""),
-    sefariaUrl: String(r.sefaria_url ?? r.sefariaUrl ?? ""),
+    sefariaUrl: String(osf ? (r.sefaria_url ?? "") : (r.sefaria_url ?? r.sefariaUrl ?? "")),
     links: Array.isArray(r.links)
       ? (r.links as Record<string, unknown>[]).map((l) => ({
           label: String(l.label ?? "Source"),
           url: String(l.url ?? ""),
         }))
       : [],
-    passageIds: firstList(r, "passage_ids", "passageIds"),
-    topicIds: firstList(r, "topic_ids", "topicIds"),
+    passageIds: firstList(r, "passage_ids", "passageIds", osf),
+    topicIds: firstList(r, "topic_ids", "topicIds", osf),
   }));
 
   const rawParallels = Array.isArray(obj.ancient_parallels)
     ? (obj.ancient_parallels as Record<string, unknown>[])
-    : Array.isArray(obj.ancientParallels)
+    : !osf && Array.isArray(obj.ancientParallels)
       ? (obj.ancientParallels as Record<string, unknown>[])
       : [];
 
@@ -488,26 +652,26 @@ function normalizeOsf(obj: Record<string, unknown>): Study {
     title: String(ap.title ?? ""),
     citation: String(ap.citation ?? ""),
     tradition: String(ap.tradition ?? ""),
-    dateLabel: String(ap.date_label ?? ap.dateLabel ?? ""),
+    dateLabel: String(osf ? (ap.date_label ?? "") : (ap.date_label ?? ap.dateLabel ?? "")),
     summary: String(ap.summary ?? ""),
     explanation: String(ap.explanation ?? ""),
-    sourceUrl: String(ap.source_url ?? ap.sourceUrl ?? ""),
-    passageIds: firstList(ap, "passage_ids", "passageIds"),
-    locationIds: firstList(ap, "location_ids", "locationIds"),
+    sourceUrl: String(osf ? (ap.source_url ?? "") : (ap.source_url ?? ap.sourceUrl ?? "")),
+    passageIds: firstList(ap, "passage_ids", "passageIds", osf),
+    locationIds: firstList(ap, "location_ids", "locationIds", osf),
   }));
 
   const rawLocations = Array.isArray(obj.locations) ? (obj.locations as Record<string, unknown>[]) : [];
   const locations: Location[] = rawLocations.map((loc, idx) => ({
     id: String(loc.id ?? `loc-${idx + 1}`),
-    ancientName: String(loc.ancient_name ?? loc.ancientName ?? ""),
-    modernName: String(loc.modern_name ?? loc.modernName ?? ""),
+    ancientName: String(osf ? (loc.ancient_name ?? "") : (loc.ancient_name ?? loc.ancientName ?? "")),
+    modernName: String(osf ? (loc.modern_name ?? "") : (loc.modern_name ?? loc.modernName ?? "")),
     country: String(loc.country ?? ""),
     latitude: typeof loc.latitude === "number" ? loc.latitude : null,
     longitude: typeof loc.longitude === "number" ? loc.longitude : null,
     pinned: Boolean(loc.pinned ?? (typeof loc.latitude === "number" && typeof loc.longitude === "number")),
     identification: typeof loc.identification === "string" ? loc.identification : "",
     role: String(loc.role ?? ""),
-    passageIds: firstList(loc, "passage_ids", "passageIds"),
+    passageIds: firstList(loc, "passage_ids", "passageIds", osf),
   }));
 
   const passageMap = new Map(passages.map((p) => [p.id, p]));
@@ -561,13 +725,17 @@ function normalizeOsf(obj: Record<string, unknown>): Study {
       : undefined,
     title: String(obj.title ?? "Untitled OSF Study"),
     series: String(obj.series ?? "Open Study Format"),
-    studyNumber: Number(obj.study_number ?? obj.studyNumber ?? 1),
+    studyNumber: Number(osf ? (obj.study_number ?? 1) : (obj.study_number ?? obj.studyNumber ?? 1)),
     edition: String(obj.edition ?? "OSF v1"),
     subtitle: String(obj.subtitle ?? obj.summary ?? ""),
     language: String(obj.language ?? "en"),
-    scriptureTranslation: String(rights.scripture_translation ?? obj.scriptureTranslation ?? "Public Domain"),
-    copyrightNotice: String(rights.copyright_notice ?? obj.copyrightNotice ?? ""),
-    provenance: String(rights.provenance ?? obj.provenance ?? "Loaded as Open Study Format (OSF v1) JSON."),
+    scriptureTranslation: String(
+      rights.scripture_translation ?? (osf ? "Public Domain" : (obj.scriptureTranslation ?? "Public Domain")),
+    ),
+    copyrightNotice: String(rights.copyright_notice ?? (osf ? "" : (obj.copyrightNotice ?? ""))),
+    provenance: String(
+      rights.provenance ?? (osf ? "" : (obj.provenance ?? "Loaded as Open Study Format (OSF v1) JSON.")),
+    ),
     summary: String(obj.summary ?? ""),
     topics,
     wordBridges,
@@ -591,7 +759,7 @@ function namespaceExternal(study: Study, raw: Record<string, unknown>, origin: S
 
 function finishStudy(study: Study, origin: StudyOrigin): void {
   study.origin = study.origin ?? origin;
-  study.rabbinicVerified = origin === "builtin";
+  study.rabbinicVerified = study.origin === "builtin" && evidenceTone(study) === "checked";
 }
 
 /**
@@ -600,6 +768,11 @@ function finishStudy(study: Study, origin: StudyOrigin): void {
  * State must be committed only when `ok` is true.
  */
 export async function loadStudy(text: string, origin: StudyOrigin, options: LoadStudyOptions = {}): Promise<LoadStudyResult> {
+  const bom = utf8BomFinding(text);
+  if (bom) {
+    return failed(bom.message, [issueAt(text, bom.pointer, bom.message, bom.expected, { code: bom.code, severity: bom.severity })]);
+  }
+
   if (byteLength(text) > MAX_STUDY_BYTES) {
     return failed("This study exceeds the 5 MB safety limit.", [
       {
@@ -617,6 +790,11 @@ export async function loadStudy(text: string, origin: StudyOrigin, options: Load
     return failed(message, [
       issueAt(text, "/", message, String(MAX_JSON_DEPTH), { code: "SV605", severity: "error" }),
     ]);
+  }
+  const duplicateKeys = duplicateKeyFindings(text);
+  if (duplicateKeys.length) {
+    const issues = locatedFindings(text, duplicateKeys);
+    return failed("This OSF file failed validation.", issues.slice(0, VALIDATION_ROW_CAP), duplicateKeys.length);
   }
 
   let data: unknown;
@@ -695,7 +873,19 @@ export async function loadStudy(text: string, origin: StudyOrigin, options: Load
   finishStudy(study, origin);
   if (options.embedded) study.embedded = true;
   rememberStudySource(study.id, text);
-  return { ok: true, study, warnings: locatedFindings(text, semantic.warnings) };
+  const warnings = locatedFindings(text, semantic.warnings);
+  if (data && typeof data === "object" && !Array.isArray(data) && contentHashStatus(text, data as Record<string, unknown>) === "legacy") {
+    warnings.push(
+      issueAt(
+        text,
+        "/content_hash",
+        "OSF content_hash matches the legacy canonical JSON hash, not RFC 8785.",
+        "sha256:<64 hex>",
+        { code: "SV606", severity: "warning" },
+      ),
+    );
+  }
+  return { ok: true, study, warnings };
 }
 
 async function schemaIssues(text: string, data: unknown): Promise<{ totalIssues: number; issues: StudyIssue[] }> {
@@ -735,7 +925,7 @@ export function rewriteGitHubBlobUrl(rawUrl: string): string {
   const host = parsed.hostname.toLowerCase();
   if (host !== "github.com" && host !== "www.github.com") return rawUrl;
   const parts = parsed.pathname.split("/").filter(Boolean);
-  if (parts.length < 5 || parts[2] !== "blob") return rawUrl;
+  if (parts.length < 5 || (parts[2] !== "blob" && parts[2] !== "raw")) return rawUrl;
   const [owner, repo, , ref, ...rest] = parts;
   const path = rest.map((segment) => encodeURIComponent(segment)).join("/");
   return `https://raw.githubusercontent.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${encodeURIComponent(ref)}/${path}`;
@@ -871,6 +1061,29 @@ export function validateStudyUrl(rawUrl: string): URL {
 }
 
 
+const REDIRECT_LIMIT = 3;
+
+/** Follow a few redirects, and refuse any hop that is not a public https URL. */
+export async function fetchStudyFollowingRedirects(url: URL, signal: AbortSignal): Promise<Response> {
+  let current = url;
+  for (let hop = 0; hop <= REDIRECT_LIMIT; hop += 1) {
+    const response = await fetch(current.toString(), {
+      headers: { Accept: "application/json, text/plain;q=0.9" },
+      redirect: "manual",
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+      signal,
+    });
+    if (response.status < 300 || response.status >= 400) return response;
+    const location = response.headers.get("location");
+    if (!location || hop === REDIRECT_LIMIT) {
+      throw new Error("The study URL redirected too many times.");
+    }
+    current = validateStudyUrl(new URL(location, current).toString());
+  }
+  throw new Error("The study URL redirected too many times.");
+}
+
 function abortError(): Error {
   const error = new Error("The operation was aborted.");
   error.name = "AbortError";
@@ -965,13 +1178,7 @@ export async function loadRemoteStudy(
   const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
   let response: Response;
   try {
-    response = await fetch(url.toString(), {
-      headers: { Accept: "application/json, text/plain;q=0.9" },
-      redirect: "error",
-      credentials: "omit",
-      referrerPolicy: "no-referrer",
-      signal: combined,
-    });
+    response = await fetchStudyFollowingRedirects(url, combined);
   } catch (error) {
     if (signal?.aborted && isAbortError(error)) throw error;
     if (timeout.aborted || isAbortError(error)) {

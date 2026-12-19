@@ -636,6 +636,35 @@ a { color: var(--gold-ink); }
   * { scroll-behavior: auto; }
 }
 
+@media print {
+  .app-shell,
+  .workspace,
+  .stage,
+  .stage-wrap,
+  .chapters,
+  .panel,
+  .panel-body,
+  .site-footer,
+  .site-footer details,
+  .site-footer details > * {
+    display: block !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+
+  .panel[hidden] { display: block !important; }
+
+  .layer-tabs,
+  .topic-chips,
+  .export-menu,
+  .theme-toggle,
+  .load-banner button { display: none !important; }
+
+  .site-footer .provenance,
+  .copyright-notice { color: #000; }
+}
+
 
 /* v2.0 OSF multi-study, relationship badges, drag-drop & Netlify credit */
 .card-head {

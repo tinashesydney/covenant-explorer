@@ -34,22 +34,15 @@ const COLLECTION_KEYS: Record<(typeof COLLECTIONS)[number], string[]> = {
   locations: ["locations"],
 };
 
-/** Reference field → the collection whose ids may satisfy it. */
+/** Reference field → the collection whose ids may satisfy it. OSF names only. */
 const REF_FIELDS: Record<string, (typeof COLLECTIONS)[number]> = {
   topic_id: "topics",
-  topicId: "topics",
   topic_ids: "topics",
-  topicIds: "topics",
   passage_ids: "passages",
-  passageIds: "passages",
   word_bridge_ids: "word_studies",
-  wordBridgeIds: "word_studies",
   rabbinic_ids: "rabbinic_notes",
-  rabbinicIds: "rabbinic_notes",
   parallel_ids: "ancient_parallels",
-  parallelIds: "ancient_parallels",
   location_ids: "locations",
-  locationIds: "locations",
 };
 
 function pointerToken(token: string): string {
@@ -168,17 +161,20 @@ export function nonPortableIntegers(text: string): Array<{ pointer: string; lite
       if (text[i] === "+" || text[i] === "-") i += 1;
       while (i < text.length && text[i] >= "0" && text[i] <= "9") i += 1;
     }
+    const literal = text.slice(start, i);
+    let unsafe = false;
     if (!fractional && integerEnd > digits) {
-      const literal = text.slice(start, integerEnd);
       try {
-        const magnitude = BigInt(literal);
-        if (magnitude > MAX_SAFE_INTEGER || magnitude < -MAX_SAFE_INTEGER) {
-          found.push({ pointer: pointer || "/", literal });
-        }
+        const magnitude = BigInt(text.slice(start, integerEnd));
+        unsafe = magnitude > MAX_SAFE_INTEGER || magnitude < -MAX_SAFE_INTEGER;
       } catch {
-        found.push({ pointer: pointer || "/", literal });
+        unsafe = true;
       }
+    } else if (fractional) {
+      const value = Number(literal);
+      unsafe = Number.isFinite(value) && Number.isInteger(value) && Math.abs(value) > Number.MAX_SAFE_INTEGER;
     }
+    if (unsafe) found.push({ pointer: pointer || "/", literal });
     return i;
   }
 
@@ -237,58 +233,149 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 
 function collectionIds(data: Record<string, unknown>, key: (typeof COLLECTIONS)[number]): Set<string> {
   const ids = new Set<string>();
-  for (const name of COLLECTION_KEYS[key]) {
-    const items = data[name];
-    if (!Array.isArray(items)) continue;
-    for (const item of items) {
-      const record = asRecord(item);
-      if (record && typeof record.id === "string" && record.id) ids.add(record.id);
-    }
-  }
-  if (key === "passages") {
-    const topics = data.topics;
-    if (Array.isArray(topics)) {
-      for (const topic of topics) {
-        const record = asRecord(topic);
-        if (!record || !Array.isArray(record.passages)) continue;
-        for (const passage of record.passages) {
-          const nested = asRecord(passage);
-          if (nested && typeof nested.id === "string" && nested.id) ids.add(nested.id);
-        }
-      }
-    }
+  const items = data[COLLECTION_KEYS[key][0]];
+  if (!Array.isArray(items)) return ids;
+  for (const item of items) {
+    const record = asRecord(item);
+    if (record && typeof record.id === "string" && record.id) ids.add(record.id);
   }
   return ids;
 }
 
-function duplicateFindings(data: Record<string, unknown>): RawFinding[] {
+/** scripture-verify rejects a leading UTF-8 BOM instead of stripping it. */
+export function utf8BomFinding(text: string): RawFinding | null {
+  if (text.charCodeAt(0) !== 0xfeff) return null;
+  return {
+    pointer: "/",
+    code: "SV601",
+    severity: "error",
+    expected: "utf-8",
+    message: "Unexpected UTF-8 BOM (decode using utf-8-sig).",
+  };
+}
+
+/** JSON.parse keeps the last duplicate key. OSF rejects the document instead. */
+export function duplicateKeyFindings(text: string): RawFinding[] {
   const findings: RawFinding[] = [];
-  for (const collection of COLLECTIONS) {
-    const name = COLLECTION_KEYS[collection][0];
-    const items = data[name];
-    if (!Array.isArray(items)) continue;
-    const seen = new Map<string, string[]>();
-    items.forEach((item, index) => {
-      const record = asRecord(item);
-      if (!record || typeof record.id !== "string" || !record.id) return;
-      const pointer = `/${collection}/${index}/id`;
-      const list = seen.get(record.id);
-      if (list) list.push(pointer);
-      else seen.set(record.id, [pointer]);
-    });
-    for (const [id, pointers] of seen) {
-      if (pointers.length < 2) continue;
-      for (const pointer of pointers) {
-        const others = pointers.filter((item) => item !== pointer).join(", ");
-        findings.push({
-          pointer,
-          code: "SV604",
-          severity: "error",
-          expected: id,
-          message: `Duplicate id ${JSON.stringify(id)} in ${collection} at ${pointer} (also at ${others}).`,
-        });
-      }
+  let i = 0;
+  const skip = () => {
+    while (i < text.length && " \t\r\n".includes(text[i])) i += 1;
+  };
+  const readString = (): string | null => {
+    const parsed = readJsonString(text, i);
+    if (!parsed) return null;
+    i = parsed.index;
+    return parsed.value;
+  };
+  const skipValue = () => {
+    skip();
+    const char = text[i];
+    if (char === "{") {
+      parseObject("");
+      return;
     }
+    if (char === "[") {
+      parseArray();
+      return;
+    }
+    if (char === '"') {
+      readString();
+      return;
+    }
+    while (i < text.length && !",}]".includes(text[i]) && !" \t\r\n".includes(text[i])) i += 1;
+  };
+  const parseObject = (pointer: string) => {
+    i += 1;
+    const seen = new Set<string>();
+    skip();
+    if (text[i] === "}") {
+      i += 1;
+      return;
+    }
+    while (i < text.length) {
+      skip();
+      const keyStart = i;
+      const key = readString();
+      if (key === null) return;
+      if (seen.has(key)) {
+        findings.push({
+          pointer: joinPointer(pointer, key),
+          code: "SV601",
+          severity: "error",
+          expected: key,
+          message: `Duplicate JSON object key ${JSON.stringify(key)} at ${joinPointer(pointer, key)}.`,
+        });
+      } else seen.add(key);
+      skip();
+      if (text[i] === ":") i += 1;
+      if (text[keyStart] === '"') skipValue();
+      skip();
+      if (text[i] === ",") {
+        i += 1;
+        continue;
+      }
+      if (text[i] === "}") {
+        i += 1;
+        return;
+      }
+      return;
+    }
+  };
+  const parseArray = () => {
+    i += 1;
+    skip();
+    if (text[i] === "]") {
+      i += 1;
+      return;
+    }
+    while (i < text.length) {
+      skipValue();
+      skip();
+      if (text[i] === ",") {
+        i += 1;
+        continue;
+      }
+      if (text[i] === "]") {
+        i += 1;
+        return;
+      }
+      return;
+    }
+  };
+  skip();
+  if (text[i] === "{") parseObject("");
+  else if (text[i] === "[") parseArray();
+  return findings;
+}
+
+function duplicateFindings(data: Record<string, unknown>): RawFinding[] {
+  const found: Array<{ id: string; pointer: string }> = [];
+  const walk = (node: unknown, pointer: string) => {
+    if (Array.isArray(node)) {
+      node.forEach((item, index) => walk(item, `${pointer}/${index}`));
+      return;
+    }
+    const record = asRecord(node);
+    if (!record) return;
+    if (typeof record.id === "string") found.push({ id: record.id, pointer: pointer || "/" });
+    for (const [key, value] of Object.entries(record)) walk(value, joinPointer(pointer, key));
+  };
+  walk(data, "");
+  const findings: RawFinding[] = [];
+  const seen = new Map<string, string>();
+  for (const item of found) {
+    const previous = seen.get(item.id);
+    if (previous !== undefined) {
+      findings.push({
+        pointer: item.pointer,
+        code: "SV604",
+        severity: "error",
+        expected: item.id,
+        message: `Duplicate OSF id ${JSON.stringify(item.id)} at ${item.pointer} (first seen at ${previous}).`,
+      });
+      continue;
+    }
+    seen.set(item.id, item.pointer);
   }
   return findings;
 }
@@ -305,19 +392,19 @@ function referenceFindings(data: Record<string, unknown>): RawFinding[] {
   const findings: RawFinding[] = [];
 
   const consider = (field: string, id: string, pointer: string) => {
-    if (!id) return;
     const collection = REF_FIELDS[field];
     if (!collection) return;
     if (collections.get(collection)?.has(id)) return;
     const elsewhere = ownedBy.get(id);
-    // An unknown id is not a cross-collection hit. Missing topics stay Unassigned.
-    if (!elsewhere || elsewhere === collection) return;
+    const message = elsewhere
+      ? `Reference ${JSON.stringify(id)} at ${pointer} is an id in ${elsewhere}, not ${collection}.`
+      : `Dangling ${pointer.split("/").pop()} ${JSON.stringify(id)} at ${pointer}; expected an id in ${collection}.`;
     findings.push({
       pointer,
       code: "SV603",
       severity: "error",
       expected: collection,
-      message: `Reference ${JSON.stringify(id)} at ${pointer} is an id in ${elsewhere}, not ${collection}.`,
+      message,
     });
   };
 
@@ -352,12 +439,57 @@ function referenceFindings(data: Record<string, unknown>): RawFinding[] {
   return findings;
 }
 
+function hasLoneSurrogate(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = value.charCodeAt(index + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) return true;
+      index += 1;
+    } else if (code >= 0xdc00 && code <= 0xdfff) return true;
+  }
+  return false;
+}
+
+function surrogateFindings(node: unknown, pointer: string, findings: RawFinding[]): void {
+  if (typeof node === "string") {
+    if (hasLoneSurrogate(node)) {
+      findings.push({
+        pointer: pointer || "/",
+        code: "SV605",
+        severity: "error",
+        expected: "well-formed Unicode",
+        message: `Lone UTF-16 surrogate is not portable JSON at ${pointer || "/"}.`,
+      });
+    }
+    return;
+  }
+  if (Array.isArray(node)) {
+    node.forEach((item, index) => surrogateFindings(item, `${pointer}/${index}`, findings));
+    return;
+  }
+  const record = asRecord(node);
+  if (!record) return;
+  for (const [key, value] of Object.entries(record)) {
+    if (hasLoneSurrogate(key)) {
+      findings.push({
+        pointer: joinPointer(pointer, key),
+        code: "SV605",
+        severity: "error",
+        expected: "well-formed Unicode",
+        message: `Lone UTF-16 surrogate is not portable JSON at ${joinPointer(pointer, key)}.`,
+      });
+    }
+    surrogateFindings(value, joinPointer(pointer, key), findings);
+  }
+}
+
 function nfcFindings(node: unknown, pointer: string, findings: RawFinding[]): void {
   if (typeof node === "string") {
     if (node.normalize("NFC") !== node) {
       findings.push({
         pointer: pointer || "/",
-        code: "NFC",
+        code: "SV607",
         severity: "warning",
         expected: "NFC",
         message: "String is not Unicode NFC.",
@@ -376,7 +508,7 @@ function nfcFindings(node: unknown, pointer: string, findings: RawFinding[]): vo
     if (key.normalize("NFC") !== key) {
       findings.push({
         pointer: child,
-        code: "NFC",
+        code: "SV607",
         severity: "warning",
         expected: "NFC",
         message: "Object key is not Unicode NFC.",
@@ -391,9 +523,11 @@ export function lintOsfSemantics(data: unknown): { errors: RawFinding[]; warning
   const record = asRecord(data);
   if (!record) return { errors: [], warnings: [] };
   const warnings: RawFinding[] = [];
+  const surrogates: RawFinding[] = [];
   nfcFindings(record, "", warnings);
+  surrogateFindings(record, "", surrogates);
   return {
-    errors: [...duplicateFindings(record), ...referenceFindings(record)],
+    errors: [...duplicateFindings(record), ...referenceFindings(record), ...surrogates],
     warnings,
   };
 }

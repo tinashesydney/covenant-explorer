@@ -29,7 +29,7 @@ export function explainIssue(issue: StudyIssue): string {
   if (issue.code === "SV602") {
     return "This study has no content hash, so nobody can check that the file is still the one that was exported.";
   }
-  if (issue.code === "NFC") {
+  if (issue.code === "SV607" || issue.code === "NFC") {
     return "This text is not Unicode NFC. Normalise it so the hash and search stay stable. The study can still open.";
   }
   if (issue.code === "SV601") {

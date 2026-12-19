@@ -524,7 +524,7 @@ export function App() {
       {issues?.length ? (
         <ValidationPanel issues={issues} totalIssues={issueTotal} fileName={diagnosticFile} />
       ) : null}
-      <div className="workspace">
+      <main className="workspace" lang={study.language || "en"}>
         <nav className="chapters" aria-label={copy.chapters}>
           <p className="kicker">{copy.chapters}</p>
           <ol>
@@ -545,7 +545,7 @@ export function App() {
         </nav>
         <div className="stage-wrap">
           <p className="synced">{copy.synced}</p>
-          <div className="topic-chips" aria-label={copy.chapters}>
+          <div className="topic-chips" role="navigation" aria-label={copy.chapters}>
             {study.topics.map((item) => (
               <button
                 key={item.id}
@@ -606,7 +606,7 @@ export function App() {
             </Panel>
           </div>
         </div>
-      </div>
+      </main>
       <Footer study={study} />
     </div>
   );

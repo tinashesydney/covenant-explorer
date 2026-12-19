@@ -50,8 +50,7 @@
       "title": "No remote source",
       "citation": "—",
       "tradition": "—",
-      "summary": "A parallel may omit a source URL. The workspace hides the link.",
-      "source_url": ""
+      "summary": "A parallel may omit a source URL. The workspace hides the link."
     }
   ],
   "locations": [
@@ -62,5 +61,5 @@
       "country": "—"
     }
   ],
-  "content_hash": "sha256:9593aacc5738dc2a6638d9d3fa916e14224053ee54efac29537b1c1d6bbf27e0"
+  "content_hash": "sha256:04a92384fb94a669bf4f180c44ba1676096eeec6fed5fa0dea7e9a4359ddf93b"
 }

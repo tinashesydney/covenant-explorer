@@ -109,6 +109,9 @@ test("rewrites GitHub blob URLs to raw.githubusercontent.com", () => {
     "https://raw.githubusercontent.com/tinashesydney/covenant-explorer/main/data/studies/davidic-covenant.osf.json",
   );
   expect(rewriteGitHubBlobUrl("https://example.org/study.osf.json")).toBe("https://example.org/study.osf.json");
+  expect(
+    rewriteGitHubBlobUrl("https://github.com/tinashesydney/covenant-explorer/raw/main/data/examples/minimal.osf.json"),
+  ).toBe("https://raw.githubusercontent.com/tinashesydney/covenant-explorer/main/data/examples/minimal.osf.json");
 });
 
 test("an aborted study fetch does not settle as a loaded study", async () => {
