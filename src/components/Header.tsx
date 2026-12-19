@@ -41,6 +41,7 @@ export function Header({
             {study.osfVersion ? ` · OSF v${study.osfVersion}` : ""}
           </p>
           <h1>{copy.appName}</h1>
+          <p className="brand-subtitle">{copy.appSubtitle}</p>
           <p className="subtitle">{study.subtitle}</p>
         </div>
         <div className="header-tools">

@@ -15,6 +15,36 @@ interface MapPanelProps {
   onPassage: (id: string) => void;
 }
 
+interface WaterProps {
+  kind: "lake" | "river";
+  name: string;
+  label: [number, number];
+}
+
+interface WaterFeature {
+  type: "Feature";
+  properties: WaterProps;
+  geometry: GeoJSON.Geometry;
+}
+
+interface Basemap {
+  land: L.GeoJSON;
+  halo: L.GeoJSON;
+  rivers: L.GeoJSON;
+  lakes: L.GeoJSON;
+  labels: L.LayerGroup;
+  waters: WaterFeature[];
+}
+
+const WATER_LABELS: Record<string, string> = {
+  "Sea of Galilee": "Sea of Galilee",
+  "Dead Sea": "Dead Sea",
+  "Jordan River": "Jordan",
+  Nile: "Nile",
+  Euphrates: "Euphrates",
+  Tigris: "Tigris",
+};
+
 function formatCoord(latitude: number, longitude: number): string {
   const north = latitude >= 0 ? "N" : "S";
   const east = longitude >= 0 ? "E" : "W";
@@ -23,9 +53,58 @@ function formatCoord(latitude: number, longitude: number): string {
 
 function landStyle(mode: "light" | "dark"): L.PathOptions {
   if (mode === "dark") {
-    return { color: "#9bb0c9", weight: 0.8, fillColor: "#1a3d66", fillOpacity: 1 };
+    return { color: "#9bb0c9", weight: 0.8, fillColor: "#1a3d66", fillOpacity: 1, interactive: false };
   }
-  return { color: "#0B2545", weight: 0.8, fillColor: "#f6f0e2", fillOpacity: 1 };
+  return { color: "#0B2545", weight: 0.8, fillColor: "#f6f0e2", fillOpacity: 1, interactive: false };
+}
+
+function lakeStyle(mode: "light" | "dark"): L.PathOptions {
+  if (mode === "dark") {
+    return { color: "#e7f6ff", weight: 1.6, fillColor: "#8fd4f2", fillOpacity: 1, interactive: false };
+  }
+  return { color: "#083654", weight: 1.6, fillColor: "#1d6fa3", fillOpacity: 1, interactive: false };
+}
+
+function riverHaloStyle(mode: "light" | "dark"): L.PathOptions {
+  if (mode === "dark") {
+    return {
+      color: "#d7f3ff",
+      weight: 5,
+      opacity: 0.9,
+      lineCap: "round",
+      lineJoin: "round",
+      interactive: false,
+    };
+  }
+  return {
+    color: "#f4fbff",
+    weight: 5.5,
+    opacity: 0.95,
+    lineCap: "round",
+    lineJoin: "round",
+    interactive: false,
+  };
+}
+
+function riverCoreStyle(mode: "light" | "dark"): L.PathOptions {
+  if (mode === "dark") {
+    return { color: "#7ec8ea", weight: 2.4, opacity: 1, lineCap: "round", lineJoin: "round", interactive: false };
+  }
+  return { color: "#0b628f", weight: 2.5, opacity: 1, lineCap: "round", lineJoin: "round", interactive: false };
+}
+
+function lakeAccent(mode: "light" | "dark"): L.CircleMarkerOptions {
+  if (mode === "dark") {
+    return { color: "#e7f6ff", weight: 1, fillColor: "#8fd4f2", fillOpacity: 1 };
+  }
+  return { color: "#083654", weight: 1, fillColor: "#1d6fa3", fillOpacity: 1 };
+}
+
+function labelPlacement(name: string): { anchor: [number, number]; align: string } {
+  if (name === "Sea of Galilee") return { anchor: [48, 26], align: "align-center" };
+  if (name === "Euphrates" || name === "Tigris") return { anchor: [92, 8], align: "align-right" };
+  if (name === "Nile") return { anchor: [46, 8], align: "align-center" };
+  return { anchor: [0, 8], align: "align-left" };
 }
 
 function escapeHtml(value: string): string {
@@ -35,10 +114,58 @@ function escapeHtml(value: string): string {
   });
 }
 
+async function readGeoJson(response: Response): Promise<GeoJSON.FeatureCollection> {
+  if (!response.ok) throw new Error(`Map file returned ${response.status}`);
+  return response.json() as Promise<GeoJSON.FeatureCollection>;
+}
+
+function asFeatures(data: GeoJSON.FeatureCollection): WaterFeature[] {
+  return (data.features ?? []).filter((feature): feature is WaterFeature => {
+    const props = feature.properties as WaterProps | null;
+    return Boolean(props && (props.kind === "lake" || props.kind === "river") && props.name && props.label);
+  });
+}
+
+function collection(features: WaterFeature[]): GeoJSON.FeatureCollection {
+  return { type: "FeatureCollection", features: features as unknown as GeoJSON.Feature[] };
+}
+
+function applyBasemapTheme(pack: Basemap, theme: "light" | "dark") {
+  pack.land.setStyle(landStyle(theme));
+  pack.halo.setStyle(riverHaloStyle(theme));
+  pack.rivers.setStyle(riverCoreStyle(theme));
+  pack.lakes.setStyle(lakeStyle(theme));
+}
+
+function syncWaterLabels(pack: Basemap, theme: "light" | "dark", zoom: number) {
+  pack.labels.clearLayers();
+  const showText = zoom >= 5;
+  for (const feature of pack.waters) {
+    const [longitude, latitude] = feature.properties.label;
+    const name = feature.properties.name;
+    if (feature.properties.kind === "lake" && zoom < 6) {
+      L.circleMarker([latitude, longitude], {
+        ...lakeAccent(theme),
+        radius: zoom >= 5 ? 4 : 6,
+        interactive: false,
+      }).addTo(pack.labels);
+    }
+    if (!showText) continue;
+    const place = labelPlacement(name);
+    const icon = L.divIcon({
+      className: "water-label",
+      html: `<span class="${place.align}">${escapeHtml(WATER_LABELS[name] ?? name)}</span>`,
+      iconSize: [96, 14],
+      iconAnchor: place.anchor,
+    });
+    L.marker([latitude, longitude], { icon, interactive: false, keyboard: false, zIndexOffset: -200 }).addTo(pack.labels);
+  }
+}
+
 export function MapPanel({ study, emphasis, activeId, visible, theme, onPlace, onPassage }: MapPanelProps) {
   const frameRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
-  const landRef = useRef<L.GeoJSON | null>(null);
+  const basemapRef = useRef<Basemap | null>(null);
   const fittedRef = useRef(false);
   const themeRef = useRef(theme);
   const onPlaceRef = useRef(onPlace);
@@ -48,15 +175,22 @@ export function MapPanel({ study, emphasis, activeId, visible, theme, onPlace, o
   useEffect(() => {
     const node = frameRef.current;
     if (!node || mapRef.current) return;
-    const map = L.map(node, { scrollWheelZoom: false, minZoom: 2, maxZoom: 7, worldCopyJump: true });
-    map.setView([31.5, 35.2], 3);
+    const map = L.map(node, { scrollWheelZoom: false, minZoom: 2, maxZoom: 8, worldCopyJump: true });
+    map.setView([31.7, 35.6], 5);
     map.attributionControl.setPrefix("Leaflet");
-    map.attributionControl.addAttribution("Made with Natural Earth");
+    map.attributionControl.addAttribution("Made with Natural Earth 1:10m");
+    const onZoom = () => {
+      const pack = basemapRef.current;
+      if (!pack || !mapRef.current) return;
+      syncWaterLabels(pack, themeRef.current, mapRef.current.getZoom());
+    };
+    map.on("zoomend", onZoom);
     mapRef.current = map;
     return () => {
+      map.off("zoomend", onZoom);
       map.remove();
       mapRef.current = null;
-      landRef.current = null;
+      basemapRef.current = null;
       fittedRef.current = false;
     };
   }, []);
@@ -65,19 +199,37 @@ export function MapPanel({ study, emphasis, activeId, visible, theme, onPlace, o
     const map = mapRef.current;
     if (!map) return;
     let cancelled = false;
-    const url = `${import.meta.env.BASE_URL}geo/ne_110m_land.geojson`;
-    fetch(url)
-      .then((response) => {
-        if (!response.ok) throw new Error(`Coastline file returned ${response.status}`);
-        return response.json() as Promise<GeoJSON.GeoJsonObject>;
-      })
-      .then((data) => {
+    const base = import.meta.env.BASE_URL;
+    Promise.all([
+      fetch(`${base}geo/ane_10m_land.geojson`).then(readGeoJson),
+      fetch(`${base}geo/ane_10m_waters.geojson`).then(readGeoJson),
+    ])
+      .then(([landData, waterData]) => {
         if (cancelled || !mapRef.current) return;
-        landRef.current?.remove();
-        const layer = L.geoJSON(data, { style: () => landStyle(themeRef.current) });
-        layer.addTo(mapRef.current);
-        layer.bringToBack();
-        landRef.current = layer;
+        basemapRef.current?.land.remove();
+        basemapRef.current?.halo.remove();
+        basemapRef.current?.rivers.remove();
+        basemapRef.current?.lakes.remove();
+        basemapRef.current?.labels.remove();
+        const waters = asFeatures(waterData);
+        const rivers = collection(waters.filter((feature) => feature.properties.kind === "river"));
+        const lakes = collection(waters.filter((feature) => feature.properties.kind === "lake"));
+        const mode = themeRef.current;
+        const land = L.geoJSON(landData, { style: () => landStyle(mode) });
+        const halo = L.geoJSON(rivers, { style: () => riverHaloStyle(mode) });
+        const riverLayer = L.geoJSON(rivers, { style: () => riverCoreStyle(mode) });
+        const lakeLayer = L.geoJSON(lakes, { style: () => lakeStyle(mode) });
+        const labels = L.layerGroup();
+        land.addTo(mapRef.current);
+        halo.addTo(mapRef.current);
+        riverLayer.addTo(mapRef.current);
+        lakeLayer.addTo(mapRef.current);
+        labels.addTo(mapRef.current);
+        land.bringToBack();
+        lakeLayer.bringToFront();
+        const pack: Basemap = { land, halo, rivers: riverLayer, lakes: lakeLayer, labels, waters };
+        basemapRef.current = pack;
+        syncWaterLabels(pack, mode, mapRef.current.getZoom());
       })
       .catch(() => {
         // The pins still work if the coastline file cannot be fetched.
@@ -88,7 +240,11 @@ export function MapPanel({ study, emphasis, activeId, visible, theme, onPlace, o
   }, []);
 
   useEffect(() => {
-    landRef.current?.setStyle(landStyle(theme));
+    const pack = basemapRef.current;
+    const map = mapRef.current;
+    if (!pack || !map) return;
+    applyBasemapTheme(pack, theme);
+    syncWaterLabels(pack, theme, map.getZoom());
   }, [theme]);
 
   useEffect(() => {
