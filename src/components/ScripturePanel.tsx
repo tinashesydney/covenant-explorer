@@ -37,7 +37,9 @@ export function ScripturePanel({ passages, selectedId, onSelect, onTheme }: Scri
           <p className="kicker">
             {passage.book} · {passage.translation}
           </p>
-          <h3>{passage.reference}</h3>
+          <h3>
+            <bdi>{passage.reference}</bdi>
+          </h3>
           {passage.lead ? <p className="lead">{passage.lead}</p> : null}
           <div className="verses">
             {verses(passage.text).map((verse, verseIndex) => (
@@ -75,7 +77,9 @@ export function ScripturePanel({ passages, selectedId, onSelect, onTheme }: Scri
               aria-current={item.id === selectedId ? "true" : undefined}
               onClick={() => onSelect(item.id)}
             >
-              <span className="chain-ref">{item.reference}</span>
+              <span className="chain-ref">
+                <bdi>{item.reference}</bdi>
+              </span>
               <span className="chain-title">{item.title}</span>
             </button>
           </li>

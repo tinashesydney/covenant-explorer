@@ -1,59 +1,50 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { copy } from "../copy";
-import type { StudyIssue } from "../lib/osf";
+import { copyText } from "../lib/clipboard";
+import { VALIDATION_ROW_CAP, type StudyIssue } from "../lib/osf";
 
-const ROW_CAP = 50;
-
-function reportText(issues: StudyIssue[]): string {
-  const shown = issues.slice(0, ROW_CAP);
+function reportText(issues: StudyIssue[], totalIssues: number): string {
   const lines = [
     "OSF validation report",
     "Pointer\tLine\tColumn\tMessage\tExpected",
-    ...shown.map(
+    ...issues.map(
       (issue) =>
         `${issue.pointer}\t${issue.line ?? ""}\t${issue.column ?? ""}\t${issue.message}\t${issue.expected ?? ""}`,
     ),
   ];
-  if (issues.length > ROW_CAP) lines.push(`Showing ${ROW_CAP} of ${issues.length} issues.`);
+  if (totalIssues > issues.length) lines.push(`Showing ${issues.length} of ${totalIssues} issues.`);
   return lines.join("\n");
 }
 
-async function copyText(value: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(value);
-    return true;
-  } catch {
-    const area = document.createElement("textarea");
-    area.value = value;
-    area.setAttribute("readonly", "true");
-    document.body.append(area);
-    area.select();
-    const ok = document.execCommand("copy");
-    area.remove();
-    return ok;
-  }
-}
-
-export function ValidationPanel({ issues }: { issues: StudyIssue[] }) {
-  const [copied, setCopied] = useState(false);
-  const shown = issues.slice(0, ROW_CAP);
+export function ValidationPanel({ issues, totalIssues }: { issues: StudyIssue[]; totalIssues: number }) {
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const [status, setStatus] = useState("");
+  const shown = issues.slice(0, VALIDATION_ROW_CAP);
+  const total = Math.max(totalIssues, issues.length);
   return (
     <section className="validation-panel" aria-label={copy.validationTitle}>
       <div className="validation-head">
         <h2>{copy.validationTitle}</h2>
         <button
+          ref={buttonRef}
           type="button"
           onClick={() => {
-            void copyText(reportText(issues)).then((ok) => setCopied(ok));
+            void copyText(reportText(shown, total)).then((ok) => {
+              setStatus(ok ? copy.reportCopied : copy.copyFailed);
+              buttonRef.current?.focus();
+            });
           }}
         >
-          {copied ? copy.reportCopied : copy.copyReport}
+          {copy.copyReport}
         </button>
       </div>
+      <p className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">
+        {status}
+      </p>
       <p>
-        {issues.length > ROW_CAP
-          ? `Showing ${ROW_CAP} of ${issues.length} checks.`
-          : `${issues.length} ${issues.length === 1 ? "check" : "checks"}.`}
+        {total > shown.length
+          ? `Showing ${shown.length} of ${total} checks.`
+          : `${total} ${total === 1 ? "check" : "checks"}.`}
       </p>
       <div className="validation-scroll">
         <table>

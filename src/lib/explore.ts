@@ -32,7 +32,28 @@ export function normalise(value: string): string {
     .replace(/[’']/g, "'");
 }
 
+const preparedSearch = new WeakMap<object, string>();
+const preparedPassageSearch = new WeakMap<Passage, string>();
+
+/** Remember a normalised search blob so later queries do not walk the object again. */
+export function rememberSearchText(value: object, text: string): void {
+  preparedSearch.set(value, text);
+}
+
+/** Remember the passage blob that also includes its topic title and summary. */
+export function rememberPassageSearch(passage: Passage, text: string): void {
+  preparedPassageSearch.set(passage, text);
+}
+
+export function searchText(value: unknown): string {
+  return haystack(value);
+}
+
 function haystack(value: unknown): string {
+  if (value && typeof value === "object") {
+    const known = preparedSearch.get(value);
+    if (known !== undefined) return known;
+  }
   const parts: string[] = [];
   const walk = (item: unknown, key = ""): void => {
     if (typeof item === "string") {
@@ -76,9 +97,14 @@ export function passageById(study: Study, id: string | null): Passage | undefine
 
 export function searchPassageIds(study: Study, query: string): Set<string> {
   const ids = new Set<string>();
-  const needle = query.trim();
+  const needle = normalise(query).trim();
   if (!needle) return ids;
   for (const passage of allPassages(study)) {
+    const prepared = preparedPassageSearch.get(passage);
+    if (prepared !== undefined) {
+      if (prepared.includes(needle)) ids.add(passage.id);
+      continue;
+    }
     const topic = study.topics.find((item) => item.id === passage.topicId);
     if (matchesQuery({ ...passage, topicTitle: topic?.title ?? "", topicSummary: topic?.summary ?? "" }, needle)) {
       ids.add(passage.id);
@@ -277,9 +303,10 @@ export function stateFromHash(study: Study, hash: string): ExplorerState {
       topicParam &&
       study.topics.some((topic) => topic.id === topicParam && topic.passages.some((item) => item.id === passage.id)),
   );
+  const openingPassage = firstTopic?.passages[0] ?? allPassages(study)[0];
   const state: ExplorerState = {
-    topicId: topicHasPassage ? topicParam : passage?.topicId || topicParam || firstTopic?.id || null,
-    passageId: requestedPassage || firstTopic?.passages[0]?.id || null,
+    topicId: topicHasPassage ? topicParam : passage?.topicId || topicParam || openingPassage?.topicId || firstTopic?.id || null,
+    passageId: requestedPassage || openingPassage?.id || null,
     query: params.get("q") ?? "",
     book: params.get("book"),
     locationId: params.get("place"),

@@ -61,6 +61,7 @@ export const copy = {
   exportCite: "Export & Cite",
   downloadOsf: "Download OSF",
   copyLink: "Copy shareable link",
+  localShareNote: "A local file has no shareable link. Share the OSF file instead.",
   citeCsl: "Cite as CSL-JSON",
   citeBibtex: "Cite as BibTeX",
   citeMarkdown: "Cite as Markdown",

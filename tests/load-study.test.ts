@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
-import { stateForIncomingStudy } from "../src/lib/explore";
+import { passagePool, stateForIncomingStudy, stateFromHash } from "../src/lib/explore";
 import { canonicalContentHash, loadStudy, MAX_STUDY_BYTES, parseStudyPayload, readResponseTextCapped } from "../src/lib/osf";
 import { readBundledStudies } from "./bundled-studies";
 
@@ -66,6 +66,42 @@ test("a sha256 pin mismatch blocks the load", async () => {
     expect(result.issues[0]?.pointer).toBe("/content_hash");
     expect(result.issues[0]?.expected).toBe(`sha256:${"ab".repeat(32)}`);
   }
+});
+
+test("a valid study with no topics opens on its passages", () => {
+  const payload = structuredClone(minimalExternal);
+  delete (payload as { content_hash?: string }).content_hash;
+  const before = JSON.stringify(payload);
+  const study = parseStudyPayload(payload);
+  expect(JSON.stringify(payload)).toBe(before);
+  expect(study.topics).toHaveLength(1);
+  expect(study.topics[0]?.id).toBe("unassigned");
+  expect(study.topics[0]?.passages[0]?.topicId).toBe("unassigned");
+  const opened = stateFromHash(study, "");
+  expect(opened.passageId).toBe("p1");
+  expect(passagePool(study, opened)).toHaveLength(1);
+});
+
+test("a real topic named unassigned does not absorb topic-less passages", () => {
+  const payload = {
+    osf_version: "1.0",
+    id: "collision",
+    title: "Collision",
+    passages: [
+      { id: "kept", topic_id: "unassigned", reference: "John 1:1", book: "John", text: "Kept." },
+      { id: "loose", reference: "John 1:2", book: "John", text: "Loose." },
+    ],
+    topics: [{ id: "unassigned", number: "01", title: "Already used" }],
+  };
+  const before = JSON.stringify(payload);
+  const study = parseStudyPayload(payload);
+  expect(JSON.stringify(payload)).toBe(before);
+  const real = study.topics.find((topic) => topic.id === "unassigned");
+  const loose = study.topics.find((topic) => topic.id === "unassigned-2");
+  expect(real?.passages.map((passage) => passage.id)).toEqual(["kept"]);
+  expect(loose?.passages.map((passage) => passage.id)).toEqual(["loose"]);
+  expect(loose?.passages[0]?.topicId).toBe("unassigned-2");
+  expect(payload.passages[1]).not.toHaveProperty("topicId");
 });
 
 test("minimal OSF passages without a topic are Unassigned and blank links stay blank", async () => {

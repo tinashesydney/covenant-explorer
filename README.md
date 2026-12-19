@@ -18,6 +18,15 @@ This repository is a Scripture and Second Temple study app. It is not a Kaspa bl
 | **[open-bible-magazine-builder](https://github.com/tinashesydney/open-bible-magazine-builder)** | Compiles Markdown studies into print-ready A4 PDFs and exports OSF v1 JSON |
 | **[covenant-explorer](https://github.com/tinashesydney/covenant-explorer)** (this repo) | Interactive OSF v1 study explorer with multi-study switching, URL loader, and drag-and-drop |
 
+## What's New in v2.4
+
+- **The desktop workspace keeps its height.** The error banner and validation check no longer collapse the reading panes. Validation stays in a bounded, scrollable panel.
+- **Topic-less studies open on their passages.** Passages without a topic land in Unassigned, including when a real topic already uses that id, and the imported JSON is left unchanged.
+- **Enforced Content Security Policy.** The OSF schema is compiled ahead of the build, inline styles are gone, and Netlify sends an enforced policy with no unsafe inline script or style.
+- **The latest study load wins.** A newer choice aborts the fetch it replaces. Remote reads refuse redirects, omit credentials, time out, and stop at 5 MB of strict UTF-8.
+- **Faster search and a quieter phone.** Search is indexed per study. The map's coastline files load on a desktop layout, or after the map is opened on a phone.
+- **Clearer checks and citations.** Validation locates the rows it shows. Local files explain that the OSF file is what to share. Hebrew, Aramaic, and Greek are tagged, and focus rings meet the contrast bar.
+
 ## What's New in v2.3
 
 - **Imports fail closed.** A non-OSF file, including `package.json`, no longer blanks the workspace. One loader validates the document and reports JSON Pointer, line, and column before any state is committed. An error boundary can reload the built-in studies.

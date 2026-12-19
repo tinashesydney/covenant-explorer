@@ -12,7 +12,7 @@ import type {
   WordBridge,
 } from "../types";
 import { evidenceTone } from "./evidence";
-import { indexToLineColumn, locatePointer } from "./json-location";
+import { indexToLineColumn, locatePointer, locatePointers } from "./json-location";
 import type { SchemaFailure } from "./osf-validate";
 import { sha256Hex } from "./sha256";
 
@@ -29,6 +29,10 @@ const VALID_RELATIONSHIPS = new Set<string>(Object.keys(RELATIONSHIP_LABELS));
 const VALID_ROLES = new Set<string>(["hebrew", "septuagint", "new-testament", "aramaic"]);
 const HASH_PATTERN = /^sha256:[0-9a-f]{64}$/;
 export const MAX_STUDY_BYTES = 5_000_000;
+export const VALIDATION_ROW_CAP = 50;
+export const STUDY_FETCH_TIMEOUT_MS = 15_000;
+
+const STUDY_MEDIA_TYPES = new Set(["", "application/json", "text/json", "text/plain", "application/octet-stream"]);
 
 const studySources = new Map<string, string>();
 
@@ -50,7 +54,11 @@ export interface StudyIssue {
 
 export type LoadStudyResult =
   | { ok: true; study: Study }
-  | { ok: false; banner: string; issues: StudyIssue[] };
+  | { ok: false; banner: string; totalIssues: number; issues: StudyIssue[] };
+
+function failed(banner: string, issues: StudyIssue[], totalIssues = issues.length): LoadStudyResult {
+  return { ok: false, banner, totalIssues, issues };
+}
 
 export interface LoadStudyOptions {
   sourceUrl?: string;
@@ -279,15 +287,23 @@ function firstList(source: Record<string, unknown>, snake: string, camel: string
   return [];
 }
 
-function unassignedTopic(passages: Passage[]): Topic {
+function unassignedTopic(id: string, passages: Passage[]): Topic {
   return {
-    id: "unassigned",
+    id,
     number: "–",
     title: "Unassigned",
     summary: "Passages with a missing or unknown topic.",
     themes: [],
     passages,
   };
+}
+
+/** Avoid colliding with a real topic that already uses "unassigned". */
+function freshTopicId(used: Set<string>, base: string): string {
+  if (!used.has(base)) return base;
+  let n = 2;
+  while (used.has(`${base}-${n}`)) n += 1;
+  return `${base}-${n}`;
 }
 
 function normalizeOsf(obj: Record<string, unknown>): Study {
@@ -315,25 +331,24 @@ function normalizeOsf(obj: Record<string, unknown>): Study {
   }));
 
   const rawTopics = Array.isArray(obj.topics) ? (obj.topics as Record<string, unknown>[]) : [];
-  let topics: Topic[];
-  if (rawTopics.length > 0) {
-    topics = rawTopics.map((t, idx) => {
-      const id = String(t.id ?? `topic-${idx + 1}`);
-      const matched = passages.filter((p) => p.topicId === id);
-      return {
-        id,
-        number: String(t.number ?? String(idx + 1).padStart(2, "0")),
-        title: String(t.title ?? `Section ${idx + 1}`),
-        summary: String(t.summary ?? ""),
-        themes: stringList(t.themes),
-        passages: matched,
-      };
-    });
-    const assigned = new Set(topics.flatMap((t) => t.passages.map((p) => p.id)));
-    const dangling = passages.filter((p) => !assigned.has(p.id));
-    if (dangling.length > 0) topics.push(unassignedTopic(dangling));
-  } else {
-    topics = [unassignedTopic(passages)];
+  const topics: Topic[] = rawTopics.map((t, idx) => {
+    const id = String(t.id ?? `topic-${idx + 1}`);
+    const matched = passages.filter((p) => p.topicId === id);
+    return {
+      id,
+      number: String(t.number ?? String(idx + 1).padStart(2, "0")),
+      title: String(t.title ?? `Section ${idx + 1}`),
+      summary: String(t.summary ?? ""),
+      themes: stringList(t.themes),
+      passages: matched,
+    };
+  });
+  const assigned = new Set(topics.flatMap((t) => t.passages.map((p) => p.id)));
+  const dangling = passages.filter((p) => !assigned.has(p.id));
+  if (topics.length === 0 || dangling.length > 0) {
+    const bucketId = freshTopicId(new Set(topics.map((topic) => topic.id)), "unassigned");
+    for (const passage of dangling) passage.topicId = bucketId;
+    topics.push(unassignedTopic(bucketId, dangling));
   }
 
   const rawWords = Array.isArray(obj.word_studies)
@@ -510,19 +525,15 @@ function finishStudy(study: Study, origin: StudyOrigin): void {
  */
 export async function loadStudy(text: string, origin: StudyOrigin, options: LoadStudyOptions = {}): Promise<LoadStudyResult> {
   if (byteLength(text) > MAX_STUDY_BYTES) {
-    return {
-      ok: false,
-      banner: "This study exceeds the 5 MB safety limit.",
-      issues: [
-        {
-          pointer: "/",
-          message: "This study exceeds the 5 MB safety limit.",
-          line: null,
-          column: null,
-          expected: String(MAX_STUDY_BYTES),
-        },
-      ],
-    };
+    return failed("This study exceeds the 5 MB safety limit.", [
+      {
+        pointer: "/",
+        message: "This study exceeds the 5 MB safety limit.",
+        line: null,
+        column: null,
+        expected: String(MAX_STUDY_BYTES),
+      },
+    ]);
   }
 
   let data: unknown;
@@ -530,25 +541,24 @@ export async function loadStudy(text: string, origin: StudyOrigin, options: Load
     data = JSON.parse(text);
   } catch (error) {
     const failure = parseFailure(text, error);
-    return { ok: false, banner: failure.message, issues: [failure] };
+    return failed(failure.message, [failure]);
   }
 
   if (origin !== "builtin") {
     const record = data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>) : null;
     const claimsOsf = record?.osf_version === "1.0";
-    const issues = await schemaIssues(text, data);
+    const schema = await schemaIssues(text, data);
     if (!claimsOsf) {
       const banner = "This file is not an Open Study Format (OSF v1) document.";
-      return { ok: false, banner, issues: issues.length ? issues : [issueAt(text, "/", banner)] };
+      const issues = schema.issues.length ? schema.issues : [issueAt(text, "/", banner)];
+      return failed(banner, issues, schema.issues.length ? schema.totalIssues : issues.length);
     }
-    if (issues.length || !isOsfV1(data)) {
-      return {
-        ok: false,
-        banner: "This OSF file failed validation.",
-        issues: issues.length
-          ? issues
-          : [issueAt(text, "/passages", "Malformed OSF payload: passages must be an array.", "array")],
-      };
+    if (schema.totalIssues || !isOsfV1(data)) {
+      const banner = "This OSF file failed validation.";
+      const issues = schema.issues.length
+        ? schema.issues
+        : [issueAt(text, "/passages", "Malformed OSF payload: passages must be an array.", "array")];
+      return failed(banner, issues, schema.totalIssues || issues.length);
     }
   }
 
@@ -557,18 +567,15 @@ export async function loadStudy(text: string, origin: StudyOrigin, options: Load
     study = parseStudyPayload(data);
   } catch (error) {
     const message = error instanceof Error ? error.message : "The study could not be normalised.";
-    return { ok: false, banner: message, issues: [issueAt(text, "/", message)] };
+    return failed(message, [issueAt(text, "/", message)]);
   }
 
   if (origin !== "builtin") {
     const raw = data as Record<string, unknown>;
     const pin = options.pin?.trim() ? normalizeSha256Pin(options.pin) : null;
     if (options.pin?.trim() && !pin) {
-      return {
-        ok: false,
-        banner: "The sha256 pin in the link is not a 64-character hex digest.",
-        issues: [issueAt(text, "/content_hash", "The sha256 pin in the link is not a 64-character hex digest.", options.pin)],
-      };
+      const message = "The sha256 pin in the link is not a 64-character hex digest.";
+      return failed(message, [issueAt(text, "/content_hash", message, options.pin)]);
     }
     if (pin) {
       const declared = (study.contentHash ?? "").replace(/^sha256:/, "");
@@ -578,11 +585,7 @@ export async function loadStudy(text: string, origin: StudyOrigin, options: Load
         const message = pinMismatch
           ? "The sha256 pin does not match this study's content hash."
           : "The sha256 pin matches the declared content_hash, but that hash is not self-consistent with the study.";
-        return {
-          ok: false,
-          banner: `${message} The study was not loaded.`,
-          issues: [issueAt(text, "/content_hash", message, `sha256:${pin}`)],
-        };
+        return failed(`${message} The study was not loaded.`, [issueAt(text, "/content_hash", message, `sha256:${pin}`)]);
       }
       study.integrity = "pin-verified";
     }
@@ -594,11 +597,24 @@ export async function loadStudy(text: string, origin: StudyOrigin, options: Load
   return { ok: true, study };
 }
 
-async function schemaIssues(text: string, data: unknown): Promise<StudyIssue[]> {
+async function schemaIssues(text: string, data: unknown): Promise<{ totalIssues: number; issues: StudyIssue[] }> {
   const { validateOsfDocument } = await import("./osf-validate");
-  return validateOsfDocument(data).map((error) =>
-    issueAt(text, error.instancePath || "/", formatSchemaMessage(data, error), expectedFrom(error.params)),
-  );
+  const errors = validateOsfDocument(data);
+  const shown = errors.slice(0, VALIDATION_ROW_CAP);
+  const pointers = shown.map((error) => error.instancePath || "/");
+  const locations = locatePointers(text, pointers);
+  const issues = shown.map((error) => {
+    const pointer = error.instancePath || "/";
+    const located = locations.get(pointer) ?? null;
+    return {
+      pointer,
+      message: formatSchemaMessage(data, error),
+      line: located?.line ?? null,
+      column: located?.column ?? null,
+      expected: expectedFrom(error.params),
+    };
+  });
+  return { totalIssues: errors.length, issues };
 }
 
 /**
@@ -752,7 +768,24 @@ function abortError(): Error {
   return error;
 }
 
-/** Read a response body, stopping once the byte cap is crossed. */
+function whenAborted(signal: AbortSignal): { promise: Promise<never>; stop: () => void } {
+  let stop = (): void => undefined;
+  const promise = new Promise<never>((_resolve, reject) => {
+    const onAbort = () => reject(abortError());
+    if (signal.aborted) {
+      reject(abortError());
+      return;
+    }
+    signal.addEventListener("abort", onAbort, { once: true });
+    stop = () => {
+      signal.removeEventListener("abort", onAbort);
+    };
+  });
+  promise.catch(() => undefined);
+  return { promise, stop };
+}
+
+/** Read a response body with strict UTF-8, stopping once the byte cap is crossed. */
 export async function readResponseTextCapped(
   response: Response,
   signal?: AbortSignal,
@@ -760,78 +793,106 @@ export async function readResponseTextCapped(
 ): Promise<string> {
   if (signal?.aborted) throw abortError();
   const declared = response.headers.get("content-length");
-  if (declared && Number(declared) > maxBytes) throw new StudySizeError();
+  if (declared !== null && declared !== "" && Number(declared) > maxBytes) throw new StudySizeError();
   const body = response.body;
   if (!body) {
-    const buffer = await response.arrayBuffer();
+    const buffer = new Uint8Array(await response.arrayBuffer());
+    if (signal?.aborted) throw abortError();
     if (buffer.byteLength > maxBytes) throw new StudySizeError();
-    return new TextDecoder().decode(buffer);
+    return new TextDecoder("utf-8", { fatal: true }).decode(buffer);
   }
   const reader = body.getReader();
-  const chunks: Uint8Array[] = [];
+  const decoder = new TextDecoder("utf-8", { fatal: true });
   let total = 0;
-  while (true) {
-    if (signal?.aborted) {
-      await reader.cancel();
-      throw abortError();
+  let text = "";
+  const aborted = signal ? whenAborted(signal) : null;
+  try {
+    while (true) {
+      if (signal?.aborted) throw abortError();
+      const { done, value } = aborted ? await Promise.race([reader.read(), aborted.promise]) : await reader.read();
+      if (signal?.aborted) throw abortError();
+      if (done) {
+        text += decoder.decode();
+        break;
+      }
+      if (!value?.byteLength) continue;
+      total += value.byteLength;
+      if (total > maxBytes) throw new StudySizeError();
+      text += decoder.decode(value, { stream: true });
     }
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > maxBytes) {
-      await reader.cancel();
-      throw new StudySizeError();
+    return text;
+  } catch (error) {
+    await reader.cancel().catch(() => undefined);
+    throw error;
+  } finally {
+    aborted?.stop();
+    try {
+      reader.releaseLock();
+    } catch {
+      // cancel() already released the lock.
     }
-    chunks.push(value);
   }
-  const merged = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    merged.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return new TextDecoder().decode(merged);
+}
+
+function mediaType(header: string | null): string {
+  if (!header) return "";
+  return header.split(";")[0].trim().toLowerCase();
 }
 
 export async function loadRemoteStudy(
   rawUrl: string,
   pin: string | null,
   signal?: AbortSignal,
+  timeoutMs = STUDY_FETCH_TIMEOUT_MS,
 ): Promise<LoadStudyResult> {
   let url: URL;
   try {
     url = validateStudyUrl(rewriteGitHubBlobUrl(rawUrl));
   } catch (error) {
     const message = error instanceof Error ? error.message : "Invalid study URL.";
-    return {
-      ok: false,
-      banner: message,
-      issues: [{ pointer: "/", message, line: null, column: null, expected: "https" }],
-    };
+    return failed(message, [{ pointer: "/", message, line: null, column: null, expected: "https" }]);
   }
-  const response = await fetch(url.toString(), {
-    headers: { Accept: "application/json" },
-    signal,
-  });
+  const timeout = AbortSignal.timeout(timeoutMs);
+  const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  let response: Response;
+  try {
+    response = await fetch(url.toString(), {
+      headers: { Accept: "application/json, text/plain;q=0.9" },
+      redirect: "error",
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+      signal: combined,
+    });
+  } catch (error) {
+    if (signal?.aborted && isAbortError(error)) throw error;
+    if (timeout.aborted || isAbortError(error)) {
+      const message = timeout.aborted ? "The study request timed out." : "The study could not be fetched.";
+      return failed(message, [{ pointer: "/", message, line: null, column: null, expected: null }]);
+    }
+    const message = error instanceof Error ? error.message : "The study could not be fetched.";
+    return failed(message, [{ pointer: "/", message, line: null, column: null, expected: null }]);
+  }
   if (!response.ok) {
     const message = `Could not load study (${response.status} ${response.statusText}).`;
-    return {
-      ok: false,
-      banner: message,
-      issues: [{ pointer: "/", message, line: null, column: null, expected: null }],
-    };
+    return failed(message, [{ pointer: "/", message, line: null, column: null, expected: null }]);
+  }
+  const type = mediaType(response.headers.get("content-type"));
+  if (!STUDY_MEDIA_TYPES.has(type)) {
+    const message = `The study URL returned ${type}. Expected JSON or text/plain.`;
+    return failed(message, [{ pointer: "/", message, line: null, column: null, expected: "application/json or text/plain" }]);
   }
   let text: string;
   try {
-    text = await readResponseTextCapped(response, signal);
+    text = await readResponseTextCapped(response, combined);
   } catch (error) {
+    if (signal?.aborted && isAbortError(error)) throw error;
+    if (timeout.aborted) {
+      const message = "The study request timed out.";
+      return failed(message, [{ pointer: "/", message, line: null, column: null, expected: null }]);
+    }
     if (isAbortError(error)) throw error;
     const message = error instanceof Error ? error.message : "The study could not be read.";
-    return {
-      ok: false,
-      banner: message,
-      issues: [{ pointer: "/", message, line: null, column: null, expected: null }],
-    };
+    return failed(message, [{ pointer: "/", message, line: null, column: null, expected: null }]);
   }
   return loadStudy(text, "remote", { sourceUrl: url.toString(), pin });
 }

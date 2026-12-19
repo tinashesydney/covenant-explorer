@@ -1,6 +1,7 @@
 import { copy } from "../copy";
 import { passageById } from "../lib/explore";
 import { RELATIONSHIP_LABELS } from "../lib/osf";
+import { scriptAttributes } from "../lib/script";
 import type { Study, WordBridge } from "../types";
 
 const roleLabel = {
@@ -15,11 +16,6 @@ interface BridgePanelProps {
   bridges: WordBridge[];
   contextual?: WordBridge[];
   onPassage: (id: string) => void;
-}
-
-function scriptDirection(role: WordBridge["steps"][number]["role"]): { lang: "he" | "grc"; dir: "rtl" | "ltr" } {
-  if (role === "hebrew" || role === "aramaic") return { lang: "he", dir: "rtl" };
-  return { lang: "grc", dir: "ltr" };
 }
 
 function BridgeCard({
@@ -45,7 +41,7 @@ function BridgeCard({
       </div>
       <ol className="steps">
         {bridge.steps.map((step, index) => {
-          const direction = scriptDirection(step.role);
+          const direction = scriptAttributes(step.role);
           return (
             <li key={`${bridge.id}-${index}`} className={`step step-${step.role}`}>
               <p className="step-role">{roleLabel[step.role]}</p>
@@ -61,7 +57,16 @@ function BridgeCard({
                 {copy.strongLabel} {step.strong || copy.notRecorded}
               </p>
               <p className="gloss">{step.gloss}</p>
-              {step.references.length ? <p className="refs">{step.references.join(" · ")}</p> : null}
+              {step.references.length ? (
+                <p className="refs">
+                  {step.references.map((reference, refIndex) => (
+                    <span key={`${reference}-${refIndex}`}>
+                      {refIndex > 0 ? " · " : null}
+                      <bdi>{reference}</bdi>
+                    </span>
+                  ))}
+                </p>
+              ) : null}
             </li>
           );
         })}
@@ -108,7 +113,7 @@ export function PassageChips({
       <span>{copy.linkedPassages}</span>
       {passages.map((passage) => (
         <button key={passage.id} type="button" onClick={() => onPassage(passage.id)}>
-          {passage.reference}
+          <bdi>{passage.reference}</bdi>
         </button>
       ))}
     </div>

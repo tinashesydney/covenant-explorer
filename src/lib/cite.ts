@@ -9,42 +9,79 @@ function hashNote(study: Study): string {
 }
 
 function bibtexEscape(value: string): string {
-  return value.replace(/[\\{}]/g, (char) => `\\${char}`);
+  return value.replace(/[\\{}&%$#_~^]/g, (char) => `\\${char}`);
 }
 
-export function citeCsl(study: Study, url: string): string {
-  const entry = {
+function markdownEscape(value: string): string {
+  return value.replace(/[\\`*_{}[\]()#&%+\-.!|]/g, (char) => `\\${char}`);
+}
+
+/** http(s) URLs only. Local files and other schemes are omitted from citations. */
+export function resolvableHttpUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+export function citeCsl(study: Study, url: string | null): string {
+  const entry: Record<string, unknown> = {
     id: citeId(study),
     type: "document",
     title: study.title,
     publisher: "Covenant Explorer",
     language: study.language || undefined,
-    URL: url,
     note: hashNote(study),
   };
+  const link = resolvableHttpUrl(url);
+  if (link) entry.URL = link;
   return JSON.stringify([entry], null, 2);
 }
 
-export function citeBibtex(study: Study, url: string): string {
+export function citeBibtex(study: Study, url: string | null): string {
   const fields = [
     `  title = {${bibtexEscape(study.title)}}`,
     `  howpublished = {Covenant Explorer}`,
     `  note = {${bibtexEscape(hashNote(study))}}`,
-    `  url = {${bibtexEscape(url)}}`,
   ];
+  const link = resolvableHttpUrl(url);
+  if (link) fields.push(`  url = {${bibtexEscape(link)}}`);
   if (study.language) fields.push(`  language = {${bibtexEscape(study.language)}}`);
   return `@misc{${citeId(study)},\n${fields.join(",\n")}\n}`;
 }
 
-export function citeMarkdown(study: Study, url: string): string {
-  const hash = study.contentHash ? `\`${study.contentHash}\`` : "not stated";
-  return `*${study.title}*. Covenant Explorer. content_hash: ${hash}. ${url}`;
+export function citeMarkdown(study: Study, url: string | null): string {
+  const hash = study.contentHash ? `\`${study.contentHash.replace(/`/g, "")}\`` : "not stated";
+  const link = resolvableHttpUrl(url);
+  const tail = link ? ` ${link}` : "";
+  return `*${markdownEscape(study.title)}*. Covenant Explorer. content_hash: ${hash}.${tail}`;
 }
 
-/** Share link: study URL, passage hash, and a sha256 pin for remote studies. */
-export function shareableStudyUrl(currentHref: string, study: Study, hash: string): string {
-  const url = new URL(currentHref);
-  if (study.origin === "remote" && study.sourceUrl) {
+/**
+ * Share link for a study that can be opened again from a URL.
+ * Local files return null: the OSF file itself is what should be shared.
+ */
+export function shareableStudyUrl(currentHref: string, study: Study, hash: string): string | null {
+  if (study.origin === "local") return null;
+  let url: URL;
+  try {
+    url = new URL(currentHref);
+  } catch {
+    return null;
+  }
+  if (study.origin === "remote") {
+    if (!study.sourceUrl) return null;
+    let source: URL;
+    try {
+      source = new URL(study.sourceUrl);
+    } catch {
+      return null;
+    }
+    if (source.protocol !== "https:") return null;
     url.searchParams.set("study", study.sourceUrl);
     if (study.contentHash) url.searchParams.set("sha256", study.contentHash.replace(/^sha256:/, ""));
   } else {
@@ -53,10 +90,16 @@ export function shareableStudyUrl(currentHref: string, study: Study, hash: strin
   }
   const fragment = hash.startsWith("#") ? hash.slice(1) : hash;
   url.hash = fragment;
-  return url.toString();
+  return resolvableHttpUrl(url.toString());
 }
 
 export function downloadName(study: Study): string {
-  const base = citeId(study).replace(/^-+|-+$/g, "") || "study";
-  return `${base}.osf.json`;
+  const raw = study.originalId || study.id || "study";
+  const stem = raw
+    .replace(/\.osf\.json$/i, "")
+    .replace(/\.json$/i, "")
+    .replace(/[^A-Za-z0-9._-]+/g, "-")
+    .replace(/^[.\-_]+|[.\-_]+$/g, "")
+    .slice(0, 80);
+  return `${stem || "study"}.osf.json`;
 }
