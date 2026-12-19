@@ -1,0 +1,364 @@
+{
+  "osf_version": "1.0",
+  "id": "abrahamic-covenant",
+  "title": "The Abrahamic Covenant",
+  "series": "Covenant Studies",
+  "study_number": 1,
+  "edition": "OSF v1 · 2026",
+  "subtitle": "Promise, blessing to the nations, and covenant faithfulness from Ur to Galatians",
+  "language": "en",
+  "summary": "Traces the foundational covenant promises to Abram across Genesis 12, 15, and 17 alongside Paul's reading in Galatians 3, classical rabbinic commentary, and ancient Near Eastern geography.",
+  "sources": [
+    {
+      "id": "asv-1901",
+      "label": "American Standard Version (1901)",
+      "type": "scripture",
+      "license": "Public Domain"
+    },
+    {
+      "id": "sefaria",
+      "label": "Sefaria (Rashi, Bereishit Rabbah)",
+      "type": "rabbinic",
+      "url": "https://www.sefaria.org",
+      "license": "CC BY-SA / Public Domain"
+    }
+  ],
+  "evidence": {
+    "verifier": "scripture-verify",
+    "verifier_version": "2.0.0",
+    "verified_at": "2026-12-20T00:00:00Z",
+    "dimensions": {
+      "reference_exists": "pass",
+      "quotation_match": "not_checked",
+      "lexical_occurrence": "pass",
+      "permissions_status": "pass",
+      "source_availability": "offline_snapshot"
+    }
+  },
+  "rights": {
+    "scripture_translation": "ASV (1901)",
+    "publisher_profile": "public-domain",
+    "copyright_notice": "Scripture quotations are from the American Standard Version (1901), which is in the public domain.",
+    "license": "MIT",
+    "provenance": "Authored for Covenant Explorer v2.0 and verified against OSF v1 schema by scripture-verify 2.0.0."
+  },
+  "topics": [
+    {
+      "id": "call-and-blessing",
+      "number": "01",
+      "title": "The Call and Global Blessing",
+      "summary": "God calls Abram out of Haran and promises blessing for every family of the earth.",
+      "themes": [
+        "blessing",
+        "call",
+        "nations"
+      ]
+    },
+    {
+      "id": "covenant-between-pieces",
+      "number": "02",
+      "title": "Covenant Between the Pieces & Faith",
+      "summary": "Abram believes the Lord, and God ratifies an everlasting covenant.",
+      "themes": [
+        "faith",
+        "righteousness",
+        "covenant"
+      ]
+    }
+  ],
+  "passages": [
+    {
+      "id": "gen-12-1-3",
+      "topic_id": "call-and-blessing",
+      "reference": "Genesis 12:1-3",
+      "book": "Genesis",
+      "translation": "ASV",
+      "title": "The Call of Abram",
+      "lead": "Departure from kindred opens into a promise directed to all families of the earth.",
+      "text": "Now Jehovah said unto Abram, Get thee out of thy country, and from thy kindred, and from thy father's house, unto the land that I will show thee: and I will make of thee a great nation, and I will bless thee, and make thy name great; and be thou a blessing: and I will bless them that bless thee, and him that curseth thee will I curse: and in thee shall all the families of the earth be blessed.",
+      "themes": [
+        "blessing",
+        "call",
+        "nations"
+      ],
+      "location_ids": [
+        "haran",
+        "shechem"
+      ],
+      "word_bridge_ids": [
+        "barak-eulogeo"
+      ],
+      "rabbinic_ids": [
+        "rashi-gen-12-2",
+        "bereshit-rabbah-39-1"
+      ],
+      "parallel_ids": [
+        "royal-grant-treaty"
+      ]
+    },
+    {
+      "id": "gen-15-5-6",
+      "topic_id": "covenant-between-pieces",
+      "reference": "Genesis 15:5-6",
+      "book": "Genesis",
+      "translation": "ASV",
+      "title": "Stars of Heaven and Credited Righteousness",
+      "lead": "Abram's trust in God's word becomes the paradigm of covenant righteousness.",
+      "text": "And he brought him forth abroad, and said, Look now toward heaven, and number the stars, if thou be able to number them: and he said unto him, So shall thy seed be. And he believed in Jehovah; and he reckoned it to him for righteousness.",
+      "themes": [
+        "faith",
+        "righteousness",
+        "seed"
+      ],
+      "location_ids": [
+        "hebron"
+      ],
+      "word_bridge_ids": [
+        "aman-pisteuo"
+      ],
+      "rabbinic_ids": [],
+      "parallel_ids": [
+        "royal-grant-treaty"
+      ]
+    },
+    {
+      "id": "gal-3-8-9",
+      "topic_id": "covenant-between-pieces",
+      "reference": "Galatians 3:8-9",
+      "book": "Galatians",
+      "translation": "ASV",
+      "title": "Nations Blessed with Believing Abraham",
+      "lead": "Paul reads Genesis 12:3 through Genesis 15:6 as the advance announcement of Gentile inclusion.",
+      "text": "And the scripture, foreseeing that God would justify the Gentiles by faith, preached the gospel beforehand unto Abraham, saying, In thee shall all the nations be blessed. So then they that are of faith are blessed with the faithful Abraham.",
+      "themes": [
+        "faith",
+        "blessing",
+        "nations"
+      ],
+      "location_ids": [],
+      "word_bridge_ids": [
+        "barak-eulogeo",
+        "aman-pisteuo"
+      ],
+      "rabbinic_ids": [],
+      "parallel_ids": []
+    }
+  ],
+  "word_studies": [
+    {
+      "id": "barak-eulogeo",
+      "title": "Blessing: barak to eulogeo",
+      "summary": "The Hebrew root barak (H1288) is rendered consistently in the Septuagint and Paul's citation by eulogeo (G2127).",
+      "relationship_type": "lexical_root",
+      "keywords": [
+        "barak",
+        "blessing",
+        "eulogeo"
+      ],
+      "passage_ids": [
+        "gen-12-1-3",
+        "gal-3-8-9"
+      ],
+      "steps": [
+        {
+          "role": "hebrew",
+          "term": "barak",
+          "script": "בָּרַךְ",
+          "transliteration": "barak",
+          "strong": "H1288",
+          "gloss": "to bless, endow with life and favour",
+          "references": [
+            "Genesis 12:2-3"
+          ]
+        },
+        {
+          "role": "septuagint",
+          "term": "eulogeo",
+          "script": "εὐλογέω",
+          "transliteration": "eulogeo",
+          "strong": "G2127",
+          "gloss": "to speak well of, confer blessing",
+          "references": [
+            "Genesis 12:2-3 LXX"
+          ]
+        },
+        {
+          "role": "new-testament",
+          "term": "eneulogeomai",
+          "script": "ἐνευλογέομαι",
+          "transliteration": "eneulogeomai",
+          "strong": "G1757",
+          "gloss": "to be blessed in",
+          "references": [
+            "Galatians 3:8"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "aman-pisteuo",
+      "title": "Trust and Faithfulness: aman to pisteuo",
+      "summary": "Genesis 15:6 uses he'emin (H539, to lean upon as firm and reliable), echoed in the New Testament by pisteuo (G4100).",
+      "relationship_type": "canonical_allusion",
+      "keywords": [
+        "aman",
+        "faith",
+        "pisteuo",
+        "righteousness"
+      ],
+      "passage_ids": [
+        "gen-15-5-6",
+        "gal-3-8-9"
+      ],
+      "steps": [
+        {
+          "role": "hebrew",
+          "term": "aman",
+          "script": "אָמַן",
+          "transliteration": "aman",
+          "strong": "H539",
+          "gloss": "to confirm, trust, stand firm",
+          "references": [
+            "Genesis 15:6"
+          ]
+        },
+        {
+          "role": "septuagint",
+          "term": "pisteuo",
+          "script": "πιστεύω",
+          "transliteration": "pisteuo",
+          "strong": "G4100",
+          "gloss": "to trust, rely upon",
+          "references": [
+            "Genesis 15:6 LXX"
+          ]
+        },
+        {
+          "role": "new-testament",
+          "term": "pistis",
+          "script": "πίστις",
+          "transliteration": "pistis",
+          "strong": "G4102",
+          "gloss": "faith, trust, faithfulness",
+          "references": [
+            "Galatians 3:8-9"
+          ]
+        }
+      ]
+    }
+  ],
+  "rabbinic_notes": [
+    {
+      "id": "rashi-gen-12-2",
+      "heading": "Rashi on Genesis 12:2",
+      "citation": "Rashi on Genesis 12:2",
+      "work": "Rashi on Torah",
+      "edition": "Sefaria English",
+      "summary": "Rashi notes that travelling ordinarily diminishes three things — family, wealth, and reputation — so God counteracts each with a specific promise to Abram.",
+      "sefaria_url": "https://www.sefaria.org/Rashi_on_Genesis.12.2",
+      "links": [
+        {
+          "label": "Read on Sefaria",
+          "url": "https://www.sefaria.org/Rashi_on_Genesis.12.2"
+        }
+      ],
+      "passage_ids": [
+        "gen-12-1-3"
+      ],
+      "topic_ids": [
+        "call-and-blessing"
+      ]
+    },
+    {
+      "id": "bereshit-rabbah-39-1",
+      "heading": "Bereishit Rabbah 39:1",
+      "citation": "Bereshit Rabbah 39:1",
+      "work": "Midrash Rabbah",
+      "edition": "Sefaria English",
+      "summary": "Rabbi Yitzchak compares Abraham to a traveller who sees an illuminated palace and asks who governs it, until the Master looks out and reveals Himself.",
+      "sefaria_url": "https://www.sefaria.org/Bereishit_Rabbah.39.1",
+      "links": [
+        {
+          "label": "Read on Sefaria",
+          "url": "https://www.sefaria.org/Bereishit_Rabbah.39.1"
+        }
+      ],
+      "passage_ids": [
+        "gen-12-1-3"
+      ],
+      "topic_ids": [
+        "call-and-blessing"
+      ]
+    }
+  ],
+  "ancient_parallels": [
+    {
+      "id": "royal-grant-treaty",
+      "title": "Ancient Near Eastern Royal Grant",
+      "citation": "Hittite & Neo-Assyrian Land Grants",
+      "tradition": "Ancient Near Eastern Law",
+      "date_label": "c. 1500–700 BCE",
+      "summary": "Unlike conditional suzerain-vassal treaties, ANE royal grants unilaterally bind the king to reward a faithful servant with land and dynasty.",
+      "explanation": "Scholars note structural parallels between royal grant oaths and Genesis 15, where the Lord alone passes between the severed pieces.",
+      "source_url": "https://www.sefaria.org/Genesis.15",
+      "passage_ids": [
+        "gen-12-1-3",
+        "gen-15-5-6"
+      ],
+      "location_ids": [
+        "haran",
+        "hebron"
+      ]
+    }
+  ],
+  "locations": [
+    {
+      "id": "haran",
+      "ancient_name": "Haran",
+      "modern_name": "Harran",
+      "country": "Turkey",
+      "latitude": 36.864,
+      "longitude": 39.031,
+      "pinned": true,
+      "identification": "Identified",
+      "role": "Staging city in upper Mesopotamia from which Abram departed.",
+      "passage_ids": [
+        "gen-12-1-3"
+      ]
+    },
+    {
+      "id": "shechem",
+      "ancient_name": "Shechem",
+      "modern_name": "Tell Balata (Nablus)",
+      "country": "West Bank",
+      "latitude": 32.213,
+      "longitude": 35.282,
+      "pinned": true,
+      "identification": "Identified",
+      "role": "First altar site in Canaan where the land promise was confirmed.",
+      "passage_ids": [
+        "gen-12-1-3"
+      ]
+    },
+    {
+      "id": "hebron",
+      "ancient_name": "Hebron (Mamre)",
+      "modern_name": "Hebron",
+      "country": "West Bank",
+      "latitude": 31.532,
+      "longitude": 35.099,
+      "pinned": true,
+      "identification": "Identified",
+      "role": "Abram's encampment in the hill country of Judah.",
+      "passage_ids": [
+        "gen-15-5-6"
+      ]
+    }
+  ],
+  "bibliography": [
+    "American Standard Version (1901), Public Domain.",
+    "Rashi on Genesis 12:2 (Sefaria).",
+    "Bereishit Rabbah 39:1 (Sefaria)."
+  ],
+  "content_hash": "sha256:31972caa5203b3547186f16eaf9fbca13f66e6837cfd2be7febfbc43a4886ffb"
+}

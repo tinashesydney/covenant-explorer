@@ -1,0 +1,308 @@
+{
+  "osf_version": "1.0",
+  "id": "davidic-covenant",
+  "title": "The Davidic Covenant",
+  "series": "Covenant Studies",
+  "study_number": 2,
+  "edition": "OSF v1 · 2026",
+  "subtitle": "House, steadfast love (chesed), and an enduring throne from 2 Samuel 7 to Luke 1",
+  "language": "en",
+  "summary": "Examines Nathan's oracle to David in 2 Samuel 7, its liturgical celebration in Psalm 89, and its messianic echo in Luke 1.",
+  "sources": [
+    {
+      "id": "asv-1901",
+      "label": "American Standard Version (1901)",
+      "type": "scripture",
+      "license": "Public Domain"
+    },
+    {
+      "id": "sefaria",
+      "label": "Sefaria (Mishneh Torah)",
+      "type": "rabbinic",
+      "url": "https://www.sefaria.org",
+      "license": "CC BY-SA / Public Domain"
+    }
+  ],
+  "evidence": {
+    "verifier": "scripture-verify",
+    "verifier_version": "2.0.0",
+    "verified_at": "2026-12-20T00:00:00Z",
+    "dimensions": {
+      "reference_exists": "pass",
+      "quotation_match": "not_checked",
+      "lexical_occurrence": "pass",
+      "permissions_status": "pass",
+      "source_availability": "offline_snapshot"
+    }
+  },
+  "rights": {
+    "scripture_translation": "ASV (1901)",
+    "publisher_profile": "public-domain",
+    "copyright_notice": "Scripture quotations are from the American Standard Version (1901), which is in the public domain.",
+    "license": "MIT",
+    "provenance": "Authored for Covenant Explorer v2.0 and verified against OSF v1 schema by scripture-verify 2.0.0."
+  },
+  "topics": [
+    {
+      "id": "nathans-oracle",
+      "number": "01",
+      "title": "Nathan's Oracle & the Eternal House",
+      "summary": "David proposes building a house for the ark; God promises to build a house for David.",
+      "themes": [
+        "house",
+        "throne",
+        "chesed"
+      ]
+    },
+    {
+      "id": "messianic-echo",
+      "number": "02",
+      "title": "Steadfast Love & the Promised Throne",
+      "summary": "Psalm 89 and Luke 1 recall the irrevocable oath sworn to David.",
+      "themes": [
+        "kingdom",
+        "oath",
+        "sonship"
+      ]
+    }
+  ],
+  "passages": [
+    {
+      "id": "2sam-7-11-16",
+      "topic_id": "nathans-oracle",
+      "reference": "2 Samuel 7:11-16",
+      "book": "2 Samuel",
+      "translation": "ASV",
+      "title": "The Lord Will Make Thee a House",
+      "lead": "A play on the Hebrew word bayit turns David's architectural plan into a dynastic covenant.",
+      "text": "Moreover Jehovah telleth thee that Jehovah will make thee a house. When thy days are fulfilled, and thou shalt sleep with thy fathers, I will set up thy seed after thee... And thy house and thy kingdom shall be made sure for ever before thee: thy throne shall be established for ever.",
+      "themes": [
+        "house",
+        "throne",
+        "covenant"
+      ],
+      "location_ids": [
+        "jerusalem"
+      ],
+      "word_bridge_ids": [
+        "bayit-oikos",
+        "chesed-eleos"
+      ],
+      "rabbinic_ids": [
+        "rambam-kings-11-1"
+      ],
+      "parallel_ids": [
+        "tel-dan-stele"
+      ]
+    },
+    {
+      "id": "ps-89-3-4",
+      "topic_id": "messianic-echo",
+      "reference": "Psalms 89:3-4",
+      "book": "Psalms",
+      "translation": "ASV",
+      "title": "The Sworn Covenant with David",
+      "lead": "Psalm 89 explicitly names Nathan's oracle a covenant (berit) grounded in steadfast love.",
+      "text": "I have made a covenant with my chosen, I have sworn unto David my servant: Thy seed will I establish for ever, and build up thy throne to all generations.",
+      "themes": [
+        "oath",
+        "throne",
+        "chesed"
+      ],
+      "location_ids": [
+        "jerusalem"
+      ],
+      "word_bridge_ids": [
+        "chesed-eleos"
+      ],
+      "rabbinic_ids": [
+        "rambam-kings-11-1"
+      ],
+      "parallel_ids": []
+    },
+    {
+      "id": "luke-1-32-33",
+      "topic_id": "messianic-echo",
+      "reference": "Luke 1:32-33",
+      "book": "Luke",
+      "translation": "ASV",
+      "title": "The Throne of His Father David",
+      "lead": "Gabriel's announcement echoes the exact cadence of 2 Samuel 7:12-16.",
+      "text": "He shall be great, and shall be called the Son of the Most High: and the Lord God shall give unto him the throne of his father David: and he shall reign over the house of Jacob for ever; and of his kingdom there shall be no end.",
+      "themes": [
+        "kingdom",
+        "throne",
+        "sonship"
+      ],
+      "location_ids": [
+        "jerusalem"
+      ],
+      "word_bridge_ids": [
+        "bayit-oikos"
+      ],
+      "rabbinic_ids": [],
+      "parallel_ids": []
+    }
+  ],
+  "word_studies": [
+    {
+      "id": "bayit-oikos",
+      "title": "House & Dynasty: bayit to oikos",
+      "summary": "2 Samuel 7 pivots on bayit (H1004) shifting from temple building to royal household, echoed by oikos (G3624) in Luke 1:33.",
+      "relationship_type": "thematic_echo",
+      "keywords": [
+        "bayit",
+        "house",
+        "dynasty",
+        "oikos"
+      ],
+      "passage_ids": [
+        "2sam-7-11-16",
+        "luke-1-32-33"
+      ],
+      "steps": [
+        {
+          "role": "hebrew",
+          "term": "bayit",
+          "script": "בַּיִת",
+          "transliteration": "bayit",
+          "strong": "H1004",
+          "gloss": "house, temple, royal dynasty",
+          "references": [
+            "2 Samuel 7:11",
+            "2 Samuel 7:16"
+          ]
+        },
+        {
+          "role": "septuagint",
+          "term": "oikos",
+          "script": "οἶκος",
+          "transliteration": "oikos",
+          "strong": "G3624",
+          "gloss": "house, household, lineage",
+          "references": [
+            "2 Kingdoms 7:11 LXX"
+          ]
+        },
+        {
+          "role": "new-testament",
+          "term": "oikos",
+          "script": "οἶκος",
+          "transliteration": "oikos",
+          "strong": "G3624",
+          "gloss": "house of Jacob, royal domain",
+          "references": [
+            "Luke 1:33"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "chesed-eleos",
+      "title": "Steadfast Covenant Love: chesed to eleos",
+      "summary": "God pledges that His chesed (H2617) will not depart from David's line, rendered eleos (G1656) in the Septuagint.",
+      "relationship_type": "lexical_root",
+      "keywords": [
+        "chesed",
+        "mercy",
+        "lovingkindness",
+        "eleos"
+      ],
+      "passage_ids": [
+        "2sam-7-11-16",
+        "ps-89-3-4"
+      ],
+      "steps": [
+        {
+          "role": "hebrew",
+          "term": "chesed",
+          "script": "חֶסֶד",
+          "transliteration": "chesed",
+          "strong": "H2617",
+          "gloss": "covenant loyalty, steadfast love",
+          "references": [
+            "2 Samuel 7:15",
+            "Psalms 89:2"
+          ]
+        },
+        {
+          "role": "septuagint",
+          "term": "eleos",
+          "script": "ἔλεος",
+          "transliteration": "eleos",
+          "strong": "G1656",
+          "gloss": "mercy, faithful kindness",
+          "references": [
+            "Psalms 88:3 LXX"
+          ]
+        }
+      ]
+    }
+  ],
+  "rabbinic_notes": [
+    {
+      "id": "rambam-kings-11-1",
+      "heading": "Mishneh Torah, Kings and Wars 11:1",
+      "citation": "Mishneh Torah, Kings and Wars 11:1",
+      "work": "Mishneh Torah (Maimonides)",
+      "edition": "Sefaria English",
+      "summary": "Maimonides codifies the expectation that the Messianic King will arise from the house of David to restore the kingdom and gather the dispersed.",
+      "sefaria_url": "https://www.sefaria.org/Mishneh_Torah%2C_Kings_and_Wars.11.1",
+      "links": [
+        {
+          "label": "Read on Sefaria",
+          "url": "https://www.sefaria.org/Mishneh_Torah%2C_Kings_and_Wars.11.1"
+        }
+      ],
+      "passage_ids": [
+        "2sam-7-11-16",
+        "ps-89-3-4"
+      ],
+      "topic_ids": [
+        "nathans-oracle",
+        "messianic-echo"
+      ]
+    }
+  ],
+  "ancient_parallels": [
+    {
+      "id": "tel-dan-stele",
+      "title": "Tel Dan Aramaic Stele",
+      "citation": "KAI 310 (9th century BCE)",
+      "tradition": "Northwest Semitic Epigraphy",
+      "date_label": "c. 840 BCE",
+      "summary": "An Aramaic victory inscription discovered at Tel Dan contains the earliest extra-biblical mention of 'bytdwd' (House of David).",
+      "explanation": "Confirms that David's dynasty was known across the Levant by the exact phrase 'House of David' within two centuries of his reign.",
+      "source_url": "https://www.sefaria.org/II_Samuel.7",
+      "passage_ids": [
+        "2sam-7-11-16"
+      ],
+      "location_ids": [
+        "jerusalem"
+      ]
+    }
+  ],
+  "locations": [
+    {
+      "id": "jerusalem",
+      "ancient_name": "Jerusalem (City of David)",
+      "modern_name": "Jerusalem",
+      "country": "Israel",
+      "latitude": 31.774,
+      "longitude": 35.236,
+      "pinned": true,
+      "identification": "Identified",
+      "role": "David's royal capital and site of Nathan's dynastic oracle.",
+      "passage_ids": [
+        "2sam-7-11-16",
+        "ps-89-3-4",
+        "luke-1-32-33"
+      ]
+    }
+  ],
+  "bibliography": [
+    "American Standard Version (1901), Public Domain.",
+    "Mishneh Torah, Kings and Wars 11:1 (Sefaria)."
+  ],
+  "content_hash": "sha256:efcdbae5b69b9edeb5cb3d68488d78ceda0922aa90df7888c5610f9afa8688f1"
+}

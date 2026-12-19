@@ -1,0 +1,11 @@
+cff-version: 1.2.0
+message: "If you use this software or the Open Study Format (OSF v1) in research or publishing, please cite it as below."
+title: "covenant-explorer: Interactive Open Study Format (OSF v1) Biblical Study Workspace"
+version: "2.0.0"
+date-released: "2026-12-20"
+license: MIT
+authors:
+  - family-names: "Sydney"
+    given-names: "Tinashe"
+repository-code: "https://github.com/tinashesydney/covenant-explorer"
+url: "https://github.com/tinashesydney/covenant-explorer"

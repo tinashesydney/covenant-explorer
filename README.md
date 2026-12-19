@@ -1,5 +1,36 @@
 # covenant-explorer
 
-Interactive Open Study Format (OSF) biblical covenant & word-study explorer (MIT).
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![OSF v1](https://img.shields.io/badge/format-OSF%20v1-1b5e4a.svg)](data/schema/osf-v1.schema.json)
+[![Powered by Netlify](https://img.shields.io/badge/deploy-Netlify-00C7B7.svg)](https://www.netlify.com)
 
+**A free, open-source workspace for pastors, Bible students, and scholars.** Read covenant passages beside typed Septuagint word bridges, rabbinic voices, Second Temple parallels, and an ancient-to-modern map.
 
+## Ecosystem (3-Repo Suite)
+
+| Repository | Role |
+| --- | --- |
+| **[scripture-verify](https://github.com/tinashesydney/scripture-verify)** | Core citation & publisher-rights linter and OSF v1 JSON Schema home |
+| **[open-bible-magazine-builder](https://github.com/tinashesydney/open-bible-magazine-builder)** | Compiles Markdown studies into print-ready A4 PDFs and exports OSF v1 JSON |
+| **[covenant-explorer](https://github.com/tinashesydney/covenant-explorer)** (this repo) | Interactive OSF v1 study explorer with multi-study switching, URL loader, and drag-and-drop |
+
+## What's New in v2.0
+
+- **Native OSF v1 JSON Support:** All 4 built-in studies (*The Abrahamic Covenant*, *The Davidic Covenant*, *The New Covenant in Jeremiah 31 & Hebrews 8*, and *Solomon's Covenant Prosperity*) conform to OSF v1 with verified SHA-256 `content_hash` digests.
+- **Load Any Study:** Pass `?study=https://example.org/my-study.osf.json` in the URL (strict HTTPS-only security) or drag and drop any local `.osf.json` file onto the workspace.
+- **Typed Word-Bridge Relationships:** Every word bridge displays its semantic relationship badge (`lexical_root`, `canonical_allusion`, `thematic_echo`, `exact_quotation`, `textual_variant`, `editorial_interpretation`).
+- **Netlify Open Source Ready:** Includes `netlify.toml` and required Netlify attribution in the footer.
+
+## Quickstart
+
+```bash
+npm install
+npm run validate-data
+npm test
+npm run build
+npm run dev
+```
+
+## License
+
+MIT License — see [LICENSE](LICENSE) and [DATA-LICENSE.md](DATA-LICENSE.md).
