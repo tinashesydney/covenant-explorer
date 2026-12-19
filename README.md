@@ -18,6 +18,11 @@ This repository is a Scripture and Second Temple study app. It is not a Kaspa bl
 | **[open-bible-magazine-builder](https://github.com/tinashesydney/open-bible-magazine-builder)** | Compiles Markdown studies into print-ready A4 PDFs and exports OSF v1 JSON |
 | **[covenant-explorer](https://github.com/tinashesydney/covenant-explorer)** (this repo) | Interactive OSF v1 study explorer with multi-study switching, URL loader, and drag-and-drop |
 
+## What's New in v2.4.1
+
+- **Valid OSF files open in the production build.** The compiled validator counts Unicode code points with an inlined ESM helper, so loading a study no longer crashes the browser bundle on `minLength`.
+- **The desktop reading area keeps its height.** At every width from 1100px up, an error banner and the validation check leave the workspace at least 24rem tall and the page can scroll.
+
 ## What's New in v2.4
 
 - **The desktop workspace keeps its height.** The error banner and validation check no longer collapse the reading panes. Validation stays in a bounded, scrollable panel.

@@ -19,7 +19,10 @@ test("language tags and roving keys follow the reading direction", () => {
 test("the desktop shell is a flex column and the CSP is enforced", () => {
   const css = read("../src/styles.css");
   expect(css).toMatch(/display:\s*flex;\s*flex-direction:\s*column;\s*height:\s*100dvh;\s*overflow:\s*hidden/);
-  expect(css).not.toMatch(/:has\(/);
+  expect(css).toMatch(/\.app-shell:has\(\.load-banner\)/);
+  expect(css).toMatch(/\.app-shell:has\(\.validation-panel\)/);
+  expect(css).toMatch(/min-height:\s*24rem/);
+  expect(css).not.toMatch(/@media\s*\([^)]*max-height:\s*760px/);
   expect(css).toContain("max-height: min(14rem, 30vh)");
   expect(css).toContain("--focus-ring: #6f5410");
   expect(css).toContain("--focus-ring: #f0d78c");
