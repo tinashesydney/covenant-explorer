@@ -48,6 +48,16 @@ async function main() {
   expect(reading.includes("Genesis 12:1"), "Opening reference is not Genesis 12");
   expect(await page.locator('[data-bridge-id="bridge-berakah-eulogia"]').count(), "berakah bridge is missing");
   expect((await page.locator(".copyright-notice").innerText()) === notice, "NASB copyright notice does not match");
+  const lockman = page.locator(".copyright-notice a");
+  const lockmanCount = await lockman.count();
+  expect(lockmanCount === 1, "NASB notice should contain one publisher link");
+  if (lockmanCount === 1) {
+    expect((await lockman.getAttribute("href")) === "https://www.lockman.org/", "publisher link should open lockman.org");
+    expect((await lockman.getAttribute("rel"))?.includes("noopener") === true, "publisher link should set noopener");
+  }
+  expect((await page.locator(".licence").innerText()).includes("MIT Licence"), "application licence line is missing");
+  expect((await page.locator("body").innerText()).includes("does not cover scripture"), "scripture licence is not distinguished from MIT");
+  expect((await page.locator("body").innerText()).includes("lockman-nasb"), "publisher profile is not shown");
   expect(await page.locator('[data-place-id="ophir"]').count(), "Ophir is missing from the place list");
   expect((await page.locator('[data-place-id="ophir"]').locator("xpath=ancestor::article").innerText()).includes("Named, and not pinned"), "Ophir should stay unpinned");
 
@@ -86,6 +96,17 @@ async function main() {
   await page.getByRole("button", { name: "Use the dark palette" }).click();
   expect((await page.evaluate(() => document.documentElement.dataset.theme)) === "dark", "Dark palette did not apply");
   await page.getByRole("button", { name: "Use the light palette" }).click();
+
+  await page.setViewportSize({ width: 1363, height: 936 });
+  await page.locator("footer details summary").click();
+  const bibliographyVisible = await page.evaluate(() => {
+    const item = document.querySelector("footer details li:last-child");
+    if (!(item instanceof HTMLElement)) return false;
+    item.scrollIntoView({ block: "end" });
+    const rect = item.getBoundingClientRect();
+    return rect.top >= 0 && rect.bottom <= window.innerHeight + 1;
+  });
+  expect(bibliographyVisible, "the last bibliography entry cannot be scrolled into view at 1363×936");
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(solomon, { waitUntil: "domcontentloaded" });

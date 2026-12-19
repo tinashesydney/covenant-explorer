@@ -141,7 +141,7 @@ test("remote fetches follow only safe redirects, omit credentials, and allow tex
     expect(calls[0]?.redirect).toBe("manual");
     expect(calls[0]?.credentials).toBe("omit");
     expect(calls[0]?.referrerPolicy).toBe("no-referrer");
-    if (!redirected.ok) expect(redirected.banner).toMatch(/https|Private|loopback/);
+    if (!redirected.ok) expect(redirected.banner).toMatch(/redirect/i);
   } finally {
     vi.unstubAllGlobals();
   }

@@ -11,6 +11,8 @@ export interface RawFinding {
   code: string;
   severity: "error" | "warning";
   expected: string | null;
+  /** Byte index of this finding in the original text, when the scanner already has it. */
+  sourceIndex?: number;
 }
 
 const COLLECTIONS = [
@@ -123,9 +125,53 @@ function readJsonString(text: string, index: number): { value: string; index: nu
   return { value, index: i };
 }
 
+const MAX_SAFE_DIGITS = MAX_SAFE_INTEGER.toString();
+
 /**
- * JSON integer tokens whose magnitude exceeds 2^53 − 1.
- * Exponents and fractions stay portable, matching scripture-verify.
+ * True when a JSON number token is an integer outside ±(2^53 − 1).
+ * Decimal and exponent spellings count. `32.0`, `1e-7`, and `-0.0` do not.
+ * `1e16`, `1e400`, `1.0e16`, and `9007199254740992.0` do.
+ * This matches scripture-verify's Decimal check. RFC 8785 may still serialize
+ * a safe integer such as `32.0` as `32`.
+ */
+export function isNonportableIntegerToken(token: string): boolean {
+  let body = token;
+  if (body.startsWith("-") || body.startsWith("+")) body = body.slice(1);
+  let exponent = 0;
+  const expIndex = body.search(/[eE]/);
+  if (expIndex !== -1) {
+    const expPart = body.slice(expIndex + 1);
+    if (!/^[+-]?\d+$/.test(expPart)) return false;
+    exponent = Number(expPart);
+    if (!Number.isFinite(exponent)) return true;
+    body = body.slice(0, expIndex);
+  }
+  const dot = body.indexOf(".");
+  let digits = body;
+  if (dot !== -1) {
+    digits = body.slice(0, dot) + body.slice(dot + 1);
+    exponent -= body.length - dot - 1;
+  }
+  if (!/^\d+$/.test(digits)) return false;
+  digits = digits.replace(/^0+(?=\d)/, "");
+  if (exponent < 0) {
+    const fraction = -exponent;
+    if (fraction >= digits.length) return false;
+    if (!/^0+$/.test(digits.slice(digits.length - fraction))) return false;
+    digits = digits.slice(0, digits.length - fraction).replace(/^0+(?=\d)/, "") || "0";
+    exponent = 0;
+  }
+  if (/^0+$/.test(digits)) return false;
+  const length = digits.length + exponent;
+  if (length > MAX_SAFE_DIGITS.length) return true;
+  if (length < MAX_SAFE_DIGITS.length) return false;
+  const full = exponent === 0 ? digits : digits + "0".repeat(exponent);
+  return full > MAX_SAFE_DIGITS;
+}
+
+/**
+ * JSON number tokens whose integer value exceeds ±(2^53 − 1), including
+ * exponent and trailing-decimal spellings. Matches scripture-verify SV605.
  */
 export function nonPortableIntegers(text: string): Array<{ pointer: string; literal: string }> {
   const found: Array<{ pointer: string; literal: string }> = [];
@@ -162,19 +208,9 @@ export function nonPortableIntegers(text: string): Array<{ pointer: string; lite
       while (i < text.length && text[i] >= "0" && text[i] <= "9") i += 1;
     }
     const literal = text.slice(start, i);
-    let unsafe = false;
-    if (!fractional && integerEnd > digits) {
-      try {
-        const magnitude = BigInt(text.slice(start, integerEnd));
-        unsafe = magnitude > MAX_SAFE_INTEGER || magnitude < -MAX_SAFE_INTEGER;
-      } catch {
-        unsafe = true;
-      }
-    } else if (fractional) {
-      const value = Number(literal);
-      unsafe = Number.isFinite(value) && Number.isInteger(value) && Math.abs(value) > Number.MAX_SAFE_INTEGER;
+    if ((integerEnd > digits || fractional) && isNonportableIntegerToken(literal)) {
+      found.push({ pointer: pointer || "/", literal });
     }
-    if (unsafe) found.push({ pointer: pointer || "/", literal });
     return i;
   }
 
@@ -237,7 +273,7 @@ function collectionIds(data: Record<string, unknown>, key: (typeof COLLECTIONS)[
   if (!Array.isArray(items)) return ids;
   for (const item of items) {
     const record = asRecord(item);
-    if (record && typeof record.id === "string" && record.id) ids.add(record.id);
+    if (record && typeof record.id === "string") ids.add(record.id);
   }
   return ids;
 }
@@ -260,22 +296,20 @@ export function duplicateKeyFindings(text: string): RawFinding[] {
     i = parsed.index;
     return parsed.value;
   };
-  const skipValue = () => {
+  const skipValue = (pointer: string) => {
+    const before = i;
     skip();
     const char = text[i];
     if (char === "{") {
-      parseObject("");
-      return;
-    }
-    if (char === "[") {
-      parseArray();
-      return;
-    }
-    if (char === '"') {
+      parseObject(pointer);
+    } else if (char === "[") {
+      parseArray(pointer);
+    } else if (char === '"') {
       readString();
-      return;
+    } else {
+      while (i < text.length && !",}]".includes(text[i]) && !" \t\r\n".includes(text[i])) i += 1;
     }
-    while (i < text.length && !",}]".includes(text[i]) && !" \t\r\n".includes(text[i])) i += 1;
+    if (i <= before) i = before + 1;
   };
   const parseObject = (pointer: string) => {
     i += 1;
@@ -290,18 +324,20 @@ export function duplicateKeyFindings(text: string): RawFinding[] {
       const keyStart = i;
       const key = readString();
       if (key === null) return;
+      const keyPointer = joinPointer(pointer, key);
       if (seen.has(key)) {
         findings.push({
-          pointer: joinPointer(pointer, key),
+          pointer: keyPointer,
+          sourceIndex: keyStart,
           code: "SV601",
           severity: "error",
           expected: key,
-          message: `Duplicate JSON object key ${JSON.stringify(key)} at ${joinPointer(pointer, key)}.`,
+          message: `Duplicate JSON object key ${JSON.stringify(key)} at ${keyPointer}.`,
         });
       } else seen.add(key);
       skip();
       if (text[i] === ":") i += 1;
-      if (text[keyStart] === '"') skipValue();
+      skipValue(keyPointer);
       skip();
       if (text[i] === ",") {
         i += 1;
@@ -314,15 +350,17 @@ export function duplicateKeyFindings(text: string): RawFinding[] {
       return;
     }
   };
-  const parseArray = () => {
+  const parseArray = (pointer: string) => {
     i += 1;
     skip();
     if (text[i] === "]") {
       i += 1;
       return;
     }
+    let index = 0;
     while (i < text.length) {
-      skipValue();
+      skipValue(`${pointer}/${index}`);
+      index += 1;
       skip();
       if (text[i] === ",") {
         i += 1;
@@ -337,7 +375,7 @@ export function duplicateKeyFindings(text: string): RawFinding[] {
   };
   skip();
   if (text[i] === "{") parseObject("");
-  else if (text[i] === "[") parseArray();
+  else if (text[i] === "[") parseArray("");
   return findings;
 }
 
@@ -545,7 +583,7 @@ export async function decompressGzipCapped(bytes: Uint8Array, maxBytes = MAX_STU
   const payload = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
   const stream = new Blob([payload]).stream().pipeThrough(new DecompressionStream("gzip"));
   const reader = stream.getReader();
-  const decoder = new TextDecoder("utf-8", { fatal: true });
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
   let total = 0;
   let text = "";
   try {
@@ -585,5 +623,5 @@ export function decodeBase64Url(value: string): Uint8Array {
 export async function textFromStudyBytes(bytes: Uint8Array, maxBytes = MAX_STUDY_BYTES): Promise<string> {
   if (isGzip(bytes)) return decompressGzipCapped(bytes, maxBytes);
   if (bytes.byteLength > maxBytes) throw new StudySizeError();
-  return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
 }

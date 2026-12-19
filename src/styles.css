@@ -606,16 +606,18 @@ a { color: var(--gold-ink); }
 
   .copyright-notice, .licence { margin: 0; }
 
-  /* Error banner or validation panel: keep a 24rem reading floor and let the page scroll. */
+  /* Expanded footer, error banner, or validation panel: keep a 24rem reading floor and let the page scroll. */
   .app-shell:has(.load-banner),
-  .app-shell:has(.validation-panel) {
+  .app-shell:has(.validation-panel),
+  .app-shell:has(.site-footer details[open]) {
     height: auto;
     min-height: 100dvh;
     overflow: visible;
   }
 
   .app-shell:has(.load-banner) .workspace,
-  .app-shell:has(.validation-panel) .workspace {
+  .app-shell:has(.validation-panel) .workspace,
+  .app-shell:has(.site-footer details[open]) .workspace {
     flex: 1 0 24rem;
     height: auto;
     min-height: 24rem;

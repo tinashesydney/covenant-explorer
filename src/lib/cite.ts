@@ -70,9 +70,48 @@ export function shareBlockReason(study: Study): string | null {
   if (study.integrity === "unverified") {
     return study.contentHash ? copy.unverifiedShareNote : copy.missingHashShareNote;
   }
+  if (study.embedded && !study.osfGz) return copy.missingEmbeddedShareNote;
   if (study.origin === "local" && !study.embedded) return copy.localShareNote;
   if (study.origin === "remote" && !study.sourceUrl) return copy.missingSourceShareNote;
   return null;
+}
+
+function applyStudyQuery(url: URL, study: Study): void {
+  url.searchParams.delete("study");
+  url.searchParams.delete("sha256");
+  if (study.origin !== "remote" || !study.sourceUrl) return;
+  let source: URL;
+  try {
+    source = new URL(study.sourceUrl);
+  } catch {
+    return;
+  }
+  if (source.protocol !== "https:") return;
+  url.searchParams.set("study", study.sourceUrl);
+  if (study.contentHash) url.searchParams.set("sha256", study.contentHash.replace(/^sha256:/, ""));
+}
+
+function fragmentForStudy(study: Study, hash: string): string {
+  let fragment = hash.startsWith("#") ? hash.slice(1) : hash;
+  if (!study.embedded || !study.osfGz) return fragment;
+  const params = new URLSearchParams(fragment);
+  params.delete("study");
+  params.set("osf-gz", study.osfGz);
+  return params.toString();
+}
+
+/** Address-bar path, query, and hash for the open study. Local files still update the view. */
+export function explorerAddress(currentHref: string, study: Study, hash: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(currentHref);
+  } catch {
+    return null;
+  }
+  applyStudyQuery(url, study);
+  const fragment = fragmentForStudy(study, hash);
+  url.hash = fragment;
+  return `${url.pathname}${url.search}${url.hash}`;
 }
 
 /**
@@ -89,22 +128,8 @@ export function shareableStudyUrl(currentHref: string, study: Study, hash: strin
   } catch {
     return null;
   }
-  if (study.origin === "remote") {
-    if (!study.sourceUrl) return null;
-    let source: URL;
-    try {
-      source = new URL(study.sourceUrl);
-    } catch {
-      return null;
-    }
-    if (source.protocol !== "https:") return null;
-    url.searchParams.set("study", study.sourceUrl);
-    if (study.contentHash) url.searchParams.set("sha256", study.contentHash.replace(/^sha256:/, ""));
-  } else {
-    url.searchParams.delete("study");
-    url.searchParams.delete("sha256");
-  }
-  const fragment = hash.startsWith("#") ? hash.slice(1) : hash;
+  applyStudyQuery(url, study);
+  const fragment = fragmentForStudy(study, hash);
   url.hash = fragment;
   return resolvableHttpUrl(url.toString());
 }

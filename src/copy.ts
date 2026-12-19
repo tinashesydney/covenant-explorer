@@ -64,8 +64,9 @@ export const copy = {
   copyLink: "Copy link to this view",
   localShareNote: "A local file has no shareable link. Share the OSF file instead.",
   unverifiedShareNote:
-    "This study was edited after export and the content hash was not recomputed, so a share link would fail when opened.",
+    "This study's content hash does not match its bytes, so a share link would fail when opened.",
   missingHashShareNote: "This study has no content hash, so a share link would fail when opened.",
+  missingEmbeddedShareNote: "This shared study is missing its compressed payload, so the link cannot reopen it.",
   missingSourceShareNote: "This study has no source URL, so a share link would fail when opened.",
   citeCsl: "Cite as CSL-JSON",
   citeBibtex: "Cite as BibTeX",

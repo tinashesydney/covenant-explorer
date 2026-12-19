@@ -245,15 +245,16 @@ test("share links stay deterministic and unverified studies are not shared", () 
 
   const unverified = { ...remote, integrity: "unverified" as const };
   expect(shareableStudyUrl("https://explorer.example/", unverified, hash)).toBeNull();
-  expect(shareBlockReason(unverified)).toMatch(/edited after export/);
+  expect(shareBlockReason(unverified)).toMatch(/does not match its bytes/);
   expect(shareBlockReason({ ...remote, contentHash: undefined, integrity: "unverified" })).toMatch(/no content hash/);
-  expect(shareBlockReason({ ...remote, origin: "local", embedded: true })).toBeNull();
+  expect(shareBlockReason({ ...remote, origin: "local", embedded: true })).toMatch(/payload/);
+  expect(shareBlockReason({ ...remote, origin: "local", embedded: true, osfGz: "H4sIAAAA" })).toBeNull();
 });
 
 test("plain-language diagnostics include the scripture-verify command", () => {
-  expect(verifyCommand("my study.osf.json")).toBe("scripture-verify osf validate my-study.osf.json --verify-hash");
+  expect(verifyCommand("my study.osf.json")).toBe("scripture-verify osf validate 'my study.osf.json' --verify-hash");
   expect(explainIssue({ pointer: "/content_hash", message: "mismatch", line: 1, column: 1, expected: "sha256:ab", code: "SV602", snippet: "sha256:ab" })).toMatch(
-    /edited after export/,
+    /does not match the study bytes/,
   );
   const source = readFileSync(new URL("../src/lib/generated/osf-validator.js", import.meta.url), "utf8");
   expect(source).toContain("function ucs2length");

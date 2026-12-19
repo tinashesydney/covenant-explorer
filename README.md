@@ -18,6 +18,18 @@ This repository is a Scripture and Second Temple study app. It is not a Kaspa bl
 | **[open-bible-magazine-builder](https://github.com/tinashesydney/open-bible-magazine-builder)** | Compiles Markdown studies into print-ready A4 PDFs and exports OSF v1 JSON |
 | **[covenant-explorer](https://github.com/tinashesydney/covenant-explorer)** (this repo) | Interactive OSF v1 study explorer with multi-study switching, URL loader, and drag-and-drop |
 
+## What's New in v3.0.0
+
+- **Share links keep their source.** An embedded study still carries its `#osf-gz=` payload after you open another study and come back. A remote study keeps its `https` URL and `sha256` pin. A link that names both is refused.
+- **Offline conformance.** The scripture-verify OSF v1 kit is checked in. Tests do not clone that repository. Refresh it on purpose with `npm run sync:conformance -- <commit>`.
+- **Omit empty optional URLs.** `source_url: ""` is invalid OSF v1. Leave the property out. The workspace links `https` URLs only, including the Lockman notice at [www.Lockman.org](https://www.lockman.org/). `javascript:`, `data:`, and `file:` stay plain text.
+- **One id namespace.** SV604 rejects a repeated id anywhere in the document, including the study id. SV603 still requires a reference to name an id in its own collection.
+- **Portable numbers and hashes.** A content hash may be 64 hex characters with or without a `sha256:` prefix. Integral values outside ±(2^53 − 1), including exponent forms such as `1e20`, are rejected. Object keys sort by UTF-16 code units. One leading BOM is ignored; a second is not.
+- **The Sources list scrolls.** On a desktop window, opening Sources lets the page move so the last bibliography entry can be read. The reading panes keep a 24rem floor.
+- **Check everything.** `npm run verify:all` validates data, typechecks, tests, and builds.
+
+The application licence is MIT. It does not cover scripture quotations. NASB text in the flagship study is used by permission of The Lockman Foundation. See [DATA-LICENSE.md](DATA-LICENSE.md).
+
 ## What's New in v2.5
 
 - **Semantic checks before a study opens.** Duplicate ids in a collection (SV604) and references that point at the wrong collection (SV603) are rejected, with every JSON pointer, before passages can collapse. Passages that truly have no topic still open under Unassigned. Integers outside ±(2^53 − 1) are rejected (SV605). Text that is not Unicode NFC is warned about and still opens.

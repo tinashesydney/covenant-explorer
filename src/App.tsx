@@ -11,18 +11,21 @@ const MapPanel = lazy(() => import("./components/MapPanel").then((mod) => ({ def
 import { copy, layerTabs } from "./copy";
 import {
   allPassages,
+  conflictingStudySelectors,
   isExplorerHash,
   osfGzFromHash,
   stateForIncomingStudy,
   stateFromHash,
   stateToHash,
   studyIdFromHash,
+  studyViewHash,
   type ExplorerState,
   type LayerId,
 } from "./lib/explore";
 import { loadBundledStudy, studyCatalog } from "./lib/load";
 import { createStudyLoadController } from "./lib/load-controller";
 import { decodeBase64Url, decompressGzipCapped, textFromStudyBytes } from "./lib/osf-semantics";
+import { explorerAddress } from "./lib/cite";
 import { integrityIssue, isAbortError, loadRemoteStudy, loadStudy, MAX_STUDY_BYTES, StudySizeError, type StudyIssue } from "./lib/osf";
 import {
   createTrailingScheduler,
@@ -75,7 +78,6 @@ export function App() {
   const [holdHash, setHoldHash] = useState(
     () => new URLSearchParams(window.location.search).has("study") || Boolean(osfGzFromHash(window.location.hash)),
   );
-  const [osfGz, setOsfGz] = useState<string | null>(null);
   const [diagnosticFile, setDiagnosticFile] = useState("study.osf.json");
   const [bootError, setBootError] = useState<string | null>(null);
   const [mapMounted, setMapMounted] = useState(() => window.matchMedia("(min-width: 1100px)").matches);
@@ -112,7 +114,6 @@ export function App() {
       requestedHash: string,
       preserveHash: boolean,
       warnings: StudyIssue[] = [],
-      gz: string | null = null,
     ) => {
       if (!loads.current.isCurrent(id)) return;
       setStudies((prev) => {
@@ -121,7 +122,6 @@ export function App() {
       });
       setActiveStudyId(nextStudy.id);
       setState(stateForIncomingStudy(nextStudy, requestedHash, preserveHash));
-      setOsfGz(nextStudy.embedded ? gz : null);
       const hashIssue = integrityIssue(nextStudy);
       const shown = [...(hashIssue ? [hashIssue] : []), ...warnings];
       setLoadNotice(notice);
@@ -152,19 +152,28 @@ export function App() {
         if (!loads.current.isCurrent(op.id)) return;
         setStudies([first]);
         setActiveStudyId(first.id);
+        if (conflictingStudySelectors(window.location.search, requestedHash)) {
+          reportLoadFailure(
+            op.id,
+            "This link names both an embedded study and a remote study. Open one source at a time.",
+          );
+          setState(stateForIncomingStudy(first, "", false));
+          setHoldHash(false);
+          return;
+        }
         if (gz) {
           setDiagnosticFile("study.osf.json");
           setLoadNotice("Loading the shared OSF study…");
           try {
             const embeddedText = await decompressGzipCapped(decodeBase64Url(gz));
-            const embedded = await loadStudy(embeddedText, "local", { embedded: true });
+            const embedded = await loadStudy(embeddedText, "local", { embedded: true, osfGz: gz });
             if (!loads.current.isCurrent(op.id)) return;
             if (!embedded.ok) {
               reportLoadFailure(op.id, embedded.banner, embedded.issues, embedded.totalIssues);
               setHoldHash(false);
               return;
             }
-            commitStudy(op.id, embedded.study, loadedNotice(embedded.study, "local"), requestedHash, true, embedded.warnings, gz);
+            commitStudy(op.id, embedded.study, loadedNotice(embedded.study, "local"), requestedHash, true, embedded.warnings);
             setHoldHash(false);
           } catch (error) {
             if (!loads.current.isCurrent(op.id) || isAbortError(error)) return;
@@ -270,35 +279,44 @@ export function App() {
 
   useEffect(() => {
     if (holdHash || !study) return;
-    const next = stateToHash(state, study.embedded ? null : study.id, study.embedded ? osfGz : null);
-    const url = new URL(window.location.href);
-    if (study.origin !== "remote") {
-      url.searchParams.delete("study");
-      url.searchParams.delete("sha256");
-    }
-    url.hash = next === "#" ? "" : next;
-    const nextHref = `${url.pathname}${url.search}${url.hash}`;
+    const nextHref = explorerAddress(window.location.href, study, studyViewHash(study, state));
+    if (!nextHref) return;
     const passage = study.topics.flatMap((topic) => topic.passages).find((item) => item.id === state.passageId);
     const brandedName = `${copy.appName} – ${copy.appSubtitle}`;
     document.title = passage ? `${passage.reference} · ${brandedName}` : brandedName;
     const scheduler = createTrailingScheduler(LOCATION_REPLACE_DELAY_MS, replaceLocationHref);
     scheduler.schedule(nextHref);
     return () => scheduler.cancel();
-  }, [state, study, holdHash, osfGz]);
+  }, [state, study, holdHash]);
 
   useEffect(() => {
     if (!study) return;
     const onHash = () => {
       if (!isExplorerHash(window.location.hash)) return;
       const requested = studyIdFromHash(window.location.hash);
-      const target = (requested && studies.find((item) => item.id === requested)) || study;
+      const known = requested ? studies.find((item) => item.id === requested) : undefined;
+      if (requested && !known && catalog.some((item) => item.id === requested)) {
+        const op = loads.current.start();
+        loadBundledStudy(requested, op.signal)
+          .then((loaded) => {
+            if (!loads.current.isCurrent(op.id)) return;
+            commitStudy(op.id, loaded, null, window.location.hash, true);
+          })
+          .catch((err: unknown) => {
+            if (!loads.current.isCurrent(op.id) || isAbortError(err)) return;
+            const message = err instanceof Error ? err.message : String(err);
+            reportLoadFailure(op.id, message);
+          });
+        return;
+      }
+      const target = known ?? study;
       if (target.id !== study.id) setActiveStudyId(target.id);
       const next = stateFromHash(target, window.location.hash);
       setState((prev) => (stateToHash(prev, target.id) === stateToHash(next, target.id) ? prev : next));
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
-  }, [study, studies]);
+  }, [catalog, commitStudy, reportLoadFailure, study, studies]);
 
   useEffect(() => {
     if (!skipNonce) return;
@@ -490,7 +508,7 @@ export function App() {
       <Header
         study={study}
         choices={choices}
-        shareHash={stateToHash(state, study.embedded ? null : study.id, study.embedded ? osfGz : null)}
+        shareHash={studyViewHash(study, state)}
         query={state.query}
         book={state.book}
         books={books}
