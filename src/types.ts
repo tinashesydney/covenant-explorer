@@ -97,7 +97,9 @@ export interface Topic {
   passages: Passage[];
 }
 
-export type IntegrityStatus = "verified" | "unverified";
+export type IntegrityStatus = "self-consistent" | "pin-verified" | "unverified";
+
+export type StudyOrigin = "builtin" | "remote" | "local";
 
 export interface StudyEvidence {
   verifier: string;
@@ -109,6 +111,12 @@ export interface StudyEvidence {
 
 export interface Study {
   id: string;
+  originalId?: string;
+  origin?: StudyOrigin;
+  sourceUrl?: string;
+  sourceHost?: string;
+  /** External studies use the verified rabbinic label only when evidence is fully checked. */
+  rabbinicVerified?: boolean;
   osfVersion?: string;
   contentHash?: string;
   integrity?: IntegrityStatus;

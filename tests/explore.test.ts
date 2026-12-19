@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import studyJson from "../data/studies/solomon-4-prosperity.json";
-import { loadStudies } from "../src/lib/load";
+import { readBundledStudies } from "./bundled-studies";
 import {
   contextualBridges,
   emphasisedLocationIds,
@@ -119,7 +119,7 @@ test("prints the Lockman NASB 2020 notice exactly", () => {
 });
 
 test("book filter matches the book field and keeps Galatians out of Genesis", () => {
-  const abrahamic = loadStudies().find((item) => item.id === "abrahamic-covenant");
+  const abrahamic = readBundledStudies().find((item) => item.id === "abrahamic-covenant");
   expect(abrahamic).toBeTruthy();
   const pool = passagePool(abrahamic!, {
     topicId: "call-and-blessing",
@@ -135,7 +135,7 @@ test("book filter matches the book field and keeps Galatians out of Genesis", ()
 });
 
 test("keeps direct word studies apart from the rest of the chapter", () => {
-  const davidic = loadStudies().find((item) => item.id === "davidic-covenant");
+  const davidic = readBundledStudies().find((item) => item.id === "davidic-covenant");
   expect(davidic).toBeTruthy();
   const current = ensurePassage(davidic!, {
     topicId: "messianic-echo",
@@ -153,7 +153,7 @@ test("keeps direct word studies apart from the rest of the chapter", () => {
 test("search ignores Hebrew points and Greek combining marks", () => {
   expect(normalise("בַּיִת")).toBe(normalise("בית"));
   expect(normalise("οἶκος")).toBe("οικος");
-  const davidic = loadStudies().find((item) => item.id === "davidic-covenant")!;
+  const davidic = readBundledStudies().find((item) => item.id === "davidic-covenant")!;
   for (const query of ["בית", "οικος"]) {
     const current = ensurePassage(davidic, {
       topicId: null,
@@ -168,7 +168,7 @@ test("search ignores Hebrew points and Greek combining marks", () => {
 });
 
 test("reload hash keeps Davidic Covenant on Luke 1:32-33", () => {
-  const davidic = loadStudies().find((item) => item.id === "davidic-covenant")!;
+  const davidic = readBundledStudies().find((item) => item.id === "davidic-covenant")!;
   const current = ensurePassage(davidic, {
     topicId: "messianic-echo",
     passageId: "luke-1-32-33",

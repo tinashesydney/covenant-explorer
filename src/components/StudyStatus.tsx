@@ -14,6 +14,11 @@ export function StudyStatus({ study, detailed = false }: { study: Study; detaile
         <span className={`status-badge evidence-${tone}`} data-evidence={tone}>
           {evidenceHeadline(study)}
         </span>
+        {study.sourceHost ? (
+          <span className="status-badge source-host" data-source-host={study.sourceHost}>
+            {study.sourceHost}
+          </span>
+        ) : null}
       </div>
       {detailed ? (
         <ul className="evidence-dimensions">

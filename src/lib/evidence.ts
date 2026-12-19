@@ -51,7 +51,9 @@ export function evidenceHeadline(study: Study): string {
 }
 
 export function integrityLabel(study: Study): string {
-  return study.integrity === "verified" ? "Integrity: hash verified" : "Integrity: unverified";
+  if (study.integrity === "pin-verified") return "Integrity: pin verified";
+  if (study.integrity === "self-consistent") return "Integrity: self-consistent";
+  return "Integrity: unverified";
 }
 
 export function formatDimensionStatus(status: string): string {

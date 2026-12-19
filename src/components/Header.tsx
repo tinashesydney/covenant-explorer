@@ -1,11 +1,20 @@
 import { useRef } from "react";
 import { copy } from "../copy";
 import type { Study } from "../types";
+import { ExportCiteMenu } from "./ExportCiteMenu";
 import { StudyStatus } from "./StudyStatus";
+
+export interface StudyChoice {
+  id: string;
+  studyNumber: number;
+  title: string;
+  sourceHost?: string;
+}
 
 interface HeaderProps {
   study: Study;
-  studies: Study[];
+  choices: StudyChoice[];
+  shareHash: string;
   query: string;
   book: string | null;
   books: string[];
@@ -20,7 +29,8 @@ interface HeaderProps {
 
 export function Header({
   study,
-  studies,
+  choices,
+  shareHash,
   query,
   book,
   books,
@@ -65,9 +75,9 @@ export function Header({
               value={study.id}
               onChange={(event) => onSelectStudy(event.target.value)}
             >
-              {studies.map((item) => (
+              {choices.map((item) => (
                 <option key={item.id} value={item.id}>
-                  {item.studyNumber}. {item.title}
+                  {item.sourceHost ? `${item.title} (${item.sourceHost})` : `${item.studyNumber}. ${item.title}`}
                 </option>
               ))}
             </select>
@@ -117,6 +127,7 @@ export function Header({
           >
             Load OSF JSON
           </button>
+          <ExportCiteMenu study={study} hash={shareHash} />
           <button type="button" className="theme-toggle" aria-pressed={theme === "dark"} onClick={onTheme}>
             {theme === "dark" ? copy.useLight : copy.useDark}
           </button>

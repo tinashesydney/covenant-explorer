@@ -370,7 +370,7 @@ function PlaceCard({
       )}
       <p>
         <strong>{copy.identificationLabel}. </strong>
-        {location.identification}
+        {location.identification.trim() ? location.identification : copy.notStated}
       </p>
       <p>
         <strong>{copy.roleLabel}. </strong>

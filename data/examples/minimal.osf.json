@@ -1,0 +1,66 @@
+{
+  "$schema": "../schema/osf-v1.schema.json",
+  "osf_version": "1.0",
+  "id": "minimal-osf",
+  "title": "Minimal OSF study",
+  "series": "Examples",
+  "study_number": 1,
+  "edition": "Template",
+  "subtitle": "A valid OSF v1 file with as little as the schema requires",
+  "language": "en",
+  "summary": "Passages without a topic land under Unassigned. An empty source URL hides its link. A place with no identification reads Not stated.",
+  "sources": [
+    {
+      "id": "asv-1901",
+      "label": "American Standard Version (1901)",
+      "type": "scripture",
+      "license": "Public Domain"
+    }
+  ],
+  "evidence": {
+    "verifier": "scripture-verify",
+    "verifier_version": "2.0.0",
+    "dimensions": {
+      "reference_exists": "pass",
+      "quotation_match": "not_checked",
+      "lexical_occurrence": "pass",
+      "permissions_status": "pass",
+      "source_availability": "offline_snapshot"
+    }
+  },
+  "rights": {
+    "scripture_translation": "ASV",
+    "copyright_notice": "Scripture quotations are from the American Standard Version (1901), which is in the public domain.",
+    "license": "MIT",
+    "provenance": "Template for Covenant Explorer. Replace every field before publishing a study."
+  },
+  "passages": [
+    {
+      "id": "jn-1-1",
+      "reference": "John 1:1",
+      "book": "John",
+      "text": "In the beginning was the Word, and the Word was with God, and the Word was God."
+    }
+  ],
+  "word_studies": [],
+  "rabbinic_notes": [],
+  "ancient_parallels": [
+    {
+      "id": "no-remote",
+      "title": "No remote source",
+      "citation": "—",
+      "tradition": "—",
+      "summary": "A parallel may omit a source URL. The workspace hides the link.",
+      "source_url": ""
+    }
+  ],
+  "locations": [
+    {
+      "id": "unlocated",
+      "ancient_name": "Unlocated",
+      "modern_name": "Unknown",
+      "country": "—"
+    }
+  ],
+  "content_hash": "sha256:9593aacc5738dc2a6638d9d3fa916e14224053ee54efac29537b1c1d6bbf27e0"
+}

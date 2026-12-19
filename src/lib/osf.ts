@@ -1,7 +1,3 @@
-import Ajv2020 from "ajv/dist/2020.js";
-import addFormats from "ajv-formats";
-import type { ErrorObject } from "ajv";
-import osfSchema from "../../data/schema/osf-v1.schema.json";
 import type {
   AncientParallel,
   ChainRole,
@@ -11,9 +7,13 @@ import type {
   RabbinicVoice,
   RelationshipType,
   Study,
+  StudyOrigin,
   Topic,
   WordBridge,
 } from "../types";
+import { evidenceTone } from "./evidence";
+import { indexToLineColumn, locatePointer } from "./json-location";
+import type { SchemaFailure } from "./osf-validate";
 import { sha256Hex } from "./sha256";
 
 export const RELATIONSHIP_LABELS: Record<RelationshipType, string> = {
@@ -28,10 +28,34 @@ export const RELATIONSHIP_LABELS: Record<RelationshipType, string> = {
 const VALID_RELATIONSHIPS = new Set<string>(Object.keys(RELATIONSHIP_LABELS));
 const VALID_ROLES = new Set<string>(["hebrew", "septuagint", "new-testament", "aramaic"]);
 const HASH_PATTERN = /^sha256:[0-9a-f]{64}$/;
+export const MAX_STUDY_BYTES = 5_000_000;
 
-const ajv = new Ajv2020({ allErrors: true, strict: false });
-addFormats(ajv);
-const validateOsf = ajv.compile(osfSchema);
+const studySources = new Map<string, string>();
+
+export function rememberStudySource(id: string, text: string): void {
+  studySources.set(id, text);
+}
+
+export function rememberedStudySource(id: string): string | undefined {
+  return studySources.get(id);
+}
+
+export interface StudyIssue {
+  pointer: string;
+  message: string;
+  line: number | null;
+  column: number | null;
+  expected: string | null;
+}
+
+export type LoadStudyResult =
+  | { ok: true; study: Study }
+  | { ok: false; banner: string; issues: StudyIssue[] };
+
+export interface LoadStudyOptions {
+  sourceUrl?: string;
+  pin?: string | null;
+}
 
 function asRelationship(raw: unknown): RelationshipType {
   if (typeof raw === "string" && VALID_RELATIONSHIPS.has(raw)) {
@@ -51,48 +75,112 @@ function asRole(raw: unknown): ChainRole {
   );
 }
 
-function sortValue(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(sortValue);
-  if (value && typeof value === "object") {
-    const source = value as Record<string, unknown>;
-    const sorted: Record<string, unknown> = {};
-    for (const key of Object.keys(source).sort()) sorted[key] = sortValue(source[key]);
-    return sorted;
+function compareUtf16(a: string, b: string): number {
+  if (a < b) return -1;
+  if (a > b) return 1;
+  return 0;
+}
+
+function hasLoneSurrogate(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = value.charCodeAt(i + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) return true;
+      i += 1;
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      return true;
+    }
   }
-  return value;
+  return false;
+}
+
+function serializeNumber(value: number): string {
+  if (!Number.isFinite(value)) {
+    throw new TypeError("JSON canonicalization rejects non-finite numbers.");
+  }
+  return JSON.stringify(value === 0 ? 0 : value);
+}
+
+function serializeString(value: string): string {
+  if (hasLoneSurrogate(value)) {
+    throw new TypeError("JSON canonicalization rejects lone surrogates.");
+  }
+  return JSON.stringify(value);
 }
 
 /**
- * Canonical SHA-256 used by scripture-verify: every key except `content_hash`
- * and `evidence`, sorted recursively, compact JSON, UTF-8.
+ * RFC 8785 JSON Canonicalization Scheme (JCS).
+ * Object keys are ordered by UTF-16 code units. Numbers use ECMAScript formatting.
+ * Non-finite numbers and lone surrogates are rejected.
+ */
+export function canonicalize(value: unknown): string {
+  if (value === null) return "null";
+  const kind = typeof value;
+  if (kind === "boolean") return value ? "true" : "false";
+  if (kind === "number") return serializeNumber(value as number);
+  if (kind === "string") return serializeString(value as string);
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalize(item)).join(",")}]`;
+  }
+  if (kind === "object") {
+    const source = value as Record<string, unknown>;
+    const keys = Object.keys(source).sort(compareUtf16);
+    const members = keys.map((key) => `${serializeString(key)}:${canonicalize(source[key])}`);
+    return `{${members.join(",")}}`;
+  }
+  throw new TypeError(`Cannot canonicalize ${kind}.`);
+}
+
+/**
+ * SHA-256 of the RFC 8785 form of the study, excluding `content_hash` and `evidence`
+ * so the digest matches scripture-verify and the hashes stored on bundled studies.
  */
 export function canonicalContentHash(study: Record<string, unknown>): string {
   const canonical: Record<string, unknown> = {};
-  for (const key of Object.keys(study).sort()) {
+  for (const key of Object.keys(study)) {
     if (key === "content_hash" || key === "evidence") continue;
-    canonical[key] = sortValue(study[key]);
+    canonical[key] = study[key];
   }
-  return `sha256:${sha256Hex(JSON.stringify(canonical))}`;
+  return `sha256:${sha256Hex(canonicalize(canonical))}`;
 }
 
 export function integrityOf(study: Record<string, unknown>): IntegrityStatus {
   const actual = study.content_hash;
   if (typeof actual !== "string" || !HASH_PATTERN.test(actual)) return "unverified";
-  return canonicalContentHash(study) === actual ? "verified" : "unverified";
+  return canonicalContentHash(study) === actual ? "self-consistent" : "unverified";
+}
+
+export function normalizeSha256Pin(pin: string): string | null {
+  const trimmed = pin.trim().toLowerCase();
+  const hex = trimmed.startsWith("sha256:") ? trimmed.slice("sha256:".length) : trimmed;
+  return /^[0-9a-f]{64}$/.test(hex) ? hex : null;
 }
 
 function readPath(data: unknown, instancePath: string): unknown {
   let current = data;
   for (const part of instancePath.split("/").filter(Boolean)) {
     if (!current || typeof current !== "object") return undefined;
-    current = (current as Record<string, unknown>)[part];
+    const key = part.replace(/~1/g, "/").replace(/~0/g, "~");
+    current = (current as Record<string, unknown>)[key];
   }
   return current;
 }
 
-function formatOsfError(data: unknown, error: ErrorObject): string {
+function expectedFrom(params: Record<string, unknown>): string | null {
+  if (typeof params.missingProperty === "string") return params.missingProperty;
+  if (Array.isArray(params.allowedValues)) return params.allowedValues.map(String).join(" | ");
+  if ("allowedValue" in params) return JSON.stringify(params.allowedValue);
+  if (typeof params.type === "string") return params.type;
+  if (typeof params.pattern === "string") return params.pattern;
+  if (typeof params.additionalProperty === "string") return `without ${params.additionalProperty}`;
+  if (typeof params.limit === "number") return String(params.limit);
+  return null;
+}
+
+function formatSchemaMessage(data: unknown, error: SchemaFailure): string {
   const path = error.instancePath || "";
-  const missing = (error.params as { missingProperty?: string }).missingProperty;
+  const missing = typeof error.params.missingProperty === "string" ? error.params.missingProperty : undefined;
   if (path.endsWith("/role") && (error.keyword === "enum" || error.keyword === "const")) {
     return `Unknown language role ${JSON.stringify(readPath(data, path))}. Expected hebrew, septuagint, new-testament, or aramaic.`;
   }
@@ -109,18 +197,35 @@ function formatOsfError(data: unknown, error: ErrorObject): string {
     return `Malformed OSF payload: missing required field ${missing}.`;
   }
   const where = path || "/";
-  return `Malformed OSF payload at ${where}: ${error.message ?? "invalid"}.`;
+  return `Malformed OSF payload at ${where}: ${error.message || "invalid"}.`;
 }
 
-function assertValidOsf(data: Record<string, unknown>): void {
-  if (validateOsf(data)) return;
-  const errors = validateOsf.errors ?? [];
-  const message = errors.map((error) => formatOsfError(data, error)).join(" ");
-  throw new Error(message || "Malformed OSF payload.");
+function issueAt(text: string, pointer: string, message: string, expected: string | null = null): StudyIssue {
+  const located = locatePointer(text, pointer);
+  return {
+    pointer: pointer || "/",
+    message,
+    line: located?.line ?? null,
+    column: located?.column ?? null,
+    expected,
+  };
 }
 
-function looksLikeOsf(obj: Record<string, unknown>): boolean {
-  return "osf_version" in obj || "word_studies" in obj || "content_hash" in obj || "rabbinic_notes" in obj;
+function parseFailure(text: string, error: unknown): StudyIssue {
+  const message = error instanceof Error ? error.message : "The file is not JSON.";
+  const position = /position (\d+)/.exec(message);
+  const at = indexToLineColumn(text, position ? Number(position[1]) : 0);
+  return {
+    pointer: "/",
+    message: `Malformed OSF payload: the file is not JSON. ${message}`,
+    line: at.line,
+    column: at.column,
+    expected: null,
+  };
+}
+
+function byteLength(text: string): number {
+  return new TextEncoder().encode(text).length;
 }
 
 export function isOsfV1(data: unknown): data is Record<string, unknown> {
@@ -129,20 +234,13 @@ export function isOsfV1(data: unknown): data is Record<string, unknown> {
   return obj.osf_version === "1.0" && Array.isArray(obj.passages);
 }
 
-function stringList(value: unknown): string[] {
-  return Array.isArray(value) ? value.map(String) : [];
-}
-
-function firstList(source: Record<string, unknown>, snake: string, camel: string): string[] {
-  if (Array.isArray(source[snake])) return stringList(source[snake]);
-  if (Array.isArray(source[camel])) return stringList(source[camel]);
-  return [];
+function looksLikeOsf(obj: Record<string, unknown>): boolean {
+  return "osf_version" in obj || "word_studies" in obj || "content_hash" in obj || "rabbinic_notes" in obj;
 }
 
 /**
- * Normalize either a pure OSF v1 JSON document (snake_case) or a legacy Study JSON
- * into Covenant Explorer's Study model. OSF documents are schema-validated and hashed
- * before they are returned.
+ * Normalise a validated OSF v1 document, or a built-in file that already passed CI.
+ * External callers must use loadStudy, which never treats a non-OSF object as a legacy study.
  */
 export function parseStudyPayload(raw: unknown): Study {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
@@ -157,25 +255,38 @@ export function parseStudyPayload(raw: unknown): Study {
   }
 
   if (obj.osf_version === "1.0" || looksLikeOsf(obj)) {
-    assertValidOsf(obj);
+    if (obj.osf_version !== "1.0") {
+      throw new Error("Malformed OSF payload: missing osf_version 1.0.");
+    }
+    if ("content_hash" in obj && (typeof obj.content_hash !== "string" || !HASH_PATTERN.test(obj.content_hash))) {
+      throw new Error("Malformed content_hash. Expected sha256: followed by 64 lowercase hex characters.");
+    }
     const study = normalizeOsf(obj);
     study.integrity = integrityOf(obj);
     return study;
   }
 
-  return normalizeLegacy(obj);
+  throw new Error("This file is not an Open Study Format (OSF v1) document.");
 }
 
-function normalizeLegacy(obj: Record<string, unknown>): Study {
-  const legacy = obj as unknown as Study;
+function stringList(value: unknown): string[] {
+  return Array.isArray(value) ? value.map(String) : [];
+}
+
+function firstList(source: Record<string, unknown>, snake: string, camel: string): string[] {
+  if (Array.isArray(source[snake])) return stringList(source[snake]);
+  if (Array.isArray(source[camel])) return stringList(source[camel]);
+  return [];
+}
+
+function unassignedTopic(passages: Passage[]): Topic {
   return {
-    ...legacy,
-    integrity: integrityOf(obj),
-    wordBridges: (legacy.wordBridges || []).map((wb) => ({
-      ...wb,
-      relationshipType: asRelationship(wb.relationshipType),
-      steps: (wb.steps || []).map((step) => ({ ...step, role: asRole(step.role) })),
-    })),
+    id: "unassigned",
+    number: "–",
+    title: "Unassigned",
+    summary: "Passages with a missing or unknown topic.",
+    themes: [],
+    passages,
   };
 }
 
@@ -189,7 +300,7 @@ function normalizeOsf(obj: Record<string, unknown>): Study {
   const rawPassages = Array.isArray(obj.passages) ? (obj.passages as Record<string, unknown>[]) : [];
   const passages: Passage[] = rawPassages.map((p, idx) => ({
     id: String(p.id ?? `p-${idx + 1}`),
-    topicId: String(p.topic_id ?? p.topicId ?? "study-passages"),
+    topicId: String(p.topic_id ?? p.topicId ?? ""),
     reference: String(p.reference ?? ""),
     book: String(p.book ?? "Scripture"),
     translation: String(p.translation ?? rights.scripture_translation ?? "Public Domain"),
@@ -219,19 +330,10 @@ function normalizeOsf(obj: Record<string, unknown>): Study {
       };
     });
     const assigned = new Set(topics.flatMap((t) => t.passages.map((p) => p.id)));
-    const unassigned = passages.filter((p) => !assigned.has(p.id));
-    if (unassigned.length > 0) topics[0].passages.push(...unassigned);
+    const dangling = passages.filter((p) => !assigned.has(p.id));
+    if (dangling.length > 0) topics.push(unassignedTopic(dangling));
   } else {
-    topics = [
-      {
-        id: "study-passages",
-        number: "01",
-        title: String(obj.title ?? "Study Passages"),
-        summary: String(obj.summary ?? ""),
-        themes: [],
-        passages,
-      },
-    ];
+    topics = [unassignedTopic(passages)];
   }
 
   const rawWords = Array.isArray(obj.word_studies)
@@ -312,7 +414,7 @@ function normalizeOsf(obj: Record<string, unknown>): Study {
     latitude: typeof loc.latitude === "number" ? loc.latitude : null,
     longitude: typeof loc.longitude === "number" ? loc.longitude : null,
     pinned: Boolean(loc.pinned ?? (typeof loc.latitude === "number" && typeof loc.longitude === "number")),
-    identification: String(loc.identification ?? "Identified"),
+    identification: typeof loc.identification === "string" ? loc.identification : "",
     role: String(loc.role ?? ""),
     passageIds: firstList(loc, "passage_ids", "passageIds"),
   }));
@@ -385,6 +487,120 @@ function normalizeOsf(obj: Record<string, unknown>): Study {
   };
 }
 
+function namespaceExternal(study: Study, raw: Record<string, unknown>, origin: StudyOrigin, sourceUrl?: string): void {
+  const hex = (study.contentHash ?? canonicalContentHash(raw)).replace(/^sha256:/, "");
+  study.originalId = study.id;
+  study.id = `ext:${hex.slice(0, 12)}:${study.originalId}`;
+  study.origin = origin;
+  if (sourceUrl) {
+    study.sourceUrl = sourceUrl;
+    study.sourceHost = new URL(sourceUrl).hostname;
+  }
+}
+
+function finishStudy(study: Study, origin: StudyOrigin): void {
+  study.origin = study.origin ?? origin;
+  study.rabbinicVerified = evidenceTone(study) === "checked";
+}
+
+/**
+ * Single import pipeline. Returns a normalised study or a structured issue list.
+ * Remote and local inputs are schema-checked and never normalised as legacy studies.
+ * State must be committed only when `ok` is true.
+ */
+export async function loadStudy(text: string, origin: StudyOrigin, options: LoadStudyOptions = {}): Promise<LoadStudyResult> {
+  if (byteLength(text) > MAX_STUDY_BYTES) {
+    return {
+      ok: false,
+      banner: "This study exceeds the 5 MB safety limit.",
+      issues: [
+        {
+          pointer: "/",
+          message: "This study exceeds the 5 MB safety limit.",
+          line: null,
+          column: null,
+          expected: String(MAX_STUDY_BYTES),
+        },
+      ],
+    };
+  }
+
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch (error) {
+    const failure = parseFailure(text, error);
+    return { ok: false, banner: failure.message, issues: [failure] };
+  }
+
+  if (origin !== "builtin") {
+    const record = data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>) : null;
+    const claimsOsf = record?.osf_version === "1.0";
+    const issues = await schemaIssues(text, data);
+    if (!claimsOsf) {
+      const banner = "This file is not an Open Study Format (OSF v1) document.";
+      return { ok: false, banner, issues: issues.length ? issues : [issueAt(text, "/", banner)] };
+    }
+    if (issues.length || !isOsfV1(data)) {
+      return {
+        ok: false,
+        banner: "This OSF file failed validation.",
+        issues: issues.length
+          ? issues
+          : [issueAt(text, "/passages", "Malformed OSF payload: passages must be an array.", "array")],
+      };
+    }
+  }
+
+  let study: Study;
+  try {
+    study = parseStudyPayload(data);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "The study could not be normalised.";
+    return { ok: false, banner: message, issues: [issueAt(text, "/", message)] };
+  }
+
+  if (origin !== "builtin") {
+    const raw = data as Record<string, unknown>;
+    const pin = options.pin?.trim() ? normalizeSha256Pin(options.pin) : null;
+    if (options.pin?.trim() && !pin) {
+      return {
+        ok: false,
+        banner: "The sha256 pin in the link is not a 64-character hex digest.",
+        issues: [issueAt(text, "/content_hash", "The sha256 pin in the link is not a 64-character hex digest.", options.pin)],
+      };
+    }
+    if (pin) {
+      const declared = (study.contentHash ?? "").replace(/^sha256:/, "");
+      const pinMismatch = declared !== pin;
+      const inconsistent = study.integrity !== "self-consistent";
+      if (pinMismatch || inconsistent) {
+        const message = pinMismatch
+          ? "The sha256 pin does not match this study's content hash."
+          : "The sha256 pin matches the declared content_hash, but that hash is not self-consistent with the study.";
+        return {
+          ok: false,
+          banner: `${message} The study was not loaded.`,
+          issues: [issueAt(text, "/content_hash", message, `sha256:${pin}`)],
+        };
+      }
+      study.integrity = "pin-verified";
+    }
+    namespaceExternal(study, raw, origin, options.sourceUrl);
+  }
+
+  finishStudy(study, origin);
+  rememberStudySource(study.id, text);
+  return { ok: true, study };
+}
+
+async function schemaIssues(text: string, data: unknown): Promise<StudyIssue[]> {
+  const { validateOsfDocument } = await import("./osf-validate");
+  return validateOsfDocument(data).map((error) =>
+    issueAt(text, error.instancePath || "/", formatSchemaMessage(data, error), expectedFrom(error.params)),
+  );
+}
+
 /**
  * Rewrite github.com/<owner>/<repo>/blob/<ref>/<path> to the raw file URL.
  * Other URLs are returned unchanged.
@@ -405,8 +621,107 @@ export function rewriteGitHubBlobUrl(rawUrl: string): string {
   return `https://raw.githubusercontent.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${encodeURIComponent(ref)}/${path}`;
 }
 
+function normaliseHost(hostname: string): string {
+  const bare = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  return bare.endsWith(".") ? bare.slice(0, -1) : bare;
+}
+
+function parseIPv4(host: string): number | null {
+  const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!match) return null;
+  const parts = match.slice(1).map((part) => {
+    if (part.length > 1 && part.startsWith("0")) return Number.NaN;
+    return Number(part);
+  });
+  if (parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return null;
+  return (((parts[0] << 24) | (parts[1] << 16) | (parts[2] << 8) | parts[3]) >>> 0);
+}
+
+function inCidrV4(ip: number, base: number, bits: number): boolean {
+  const mask = bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0;
+  return ((ip & mask) >>> 0) === ((base & mask) >>> 0);
+}
+
+const IPV4_BLOCKLIST: Array<[number, number]> = [
+  [parseIPv4("0.0.0.0")!, 8],
+  [parseIPv4("10.0.0.0")!, 8],
+  [parseIPv4("127.0.0.0")!, 8],
+  [parseIPv4("169.254.0.0")!, 16],
+  [parseIPv4("172.16.0.0")!, 12],
+  [parseIPv4("192.168.0.0")!, 16],
+];
+
+function blockedIPv4(ip: number): boolean {
+  return IPV4_BLOCKLIST.some(([base, bits]) => inCidrV4(ip, base, bits));
+}
+
+function parseIPv6(host: string): number[] | null {
+  let input = host;
+  const v4tail = /^(.*:)(\d{1,3}(?:\.\d{1,3}){3})$/.exec(input);
+  if (v4tail) {
+    const ip4 = parseIPv4(v4tail[2]);
+    if (ip4 == null) return null;
+    const hi = (ip4 >>> 16) & 0xffff;
+    const lo = ip4 & 0xffff;
+    input = `${v4tail[1]}${hi.toString(16)}:${lo.toString(16)}`;
+  }
+  const halves = input.split("::");
+  if (halves.length > 2) return null;
+  const expand = (part: string): number[] => (part ? part.split(":").map((piece) => Number.parseInt(piece, 16)) : []);
+  const head = expand(halves[0]);
+  const tail = halves.length === 2 ? expand(halves[1]) : [];
+  if ([...head, ...tail].some((part) => !Number.isInteger(part) || part < 0 || part > 0xffff)) return null;
+  if (halves.length === 1) return head.length === 8 ? head : null;
+  const missing = 8 - head.length - tail.length;
+  if (missing < 0) return null;
+  return [...head, ...Array<number>(missing).fill(0), ...tail];
+}
+
+function ipv6Matches(host: number[], network: number[], bits: number): boolean {
+  let remaining = bits;
+  for (let i = 0; i < 8 && remaining > 0; i += 1) {
+    const take = Math.min(16, remaining);
+    const mask = take === 16 ? 0xffff : (0xffff << (16 - take)) & 0xffff;
+    if ((host[i] & mask) !== (network[i] & mask)) return false;
+    remaining -= take;
+  }
+  return true;
+}
+
+function blockedIPv6(groups: number[]): boolean {
+  const v4Mapped =
+    groups[0] === 0 &&
+    groups[1] === 0 &&
+    groups[2] === 0 &&
+    groups[3] === 0 &&
+    groups[4] === 0 &&
+    groups[5] === 0xffff;
+  if (v4Mapped) {
+    const ip4 = ((groups[6] << 16) | groups[7]) >>> 0;
+    if (blockedIPv4(ip4)) return true;
+  }
+  if (groups.every((part, index) => part === (index === 7 ? 1 : 0))) return true;
+  if (ipv6Matches(groups, [0xfc00, 0, 0, 0, 0, 0, 0, 0], 7)) return true;
+  if (ipv6Matches(groups, [0xfe80, 0, 0, 0, 0, 0, 0, 0], 10)) return true;
+  return false;
+}
+
+/** True for loopback, private, link-local, and unspecified addresses. Digit-leading public names are not addresses. */
+export function isBlockedStudyHost(hostname: string): boolean {
+  const host = normaliseHost(hostname);
+  if (!host || host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) return true;
+  const ipv4 = parseIPv4(host);
+  if (ipv4 != null) return blockedIPv4(ipv4);
+  if (host.includes(":")) {
+    const ipv6 = parseIPv6(host);
+    if (!ipv6) return true;
+    return blockedIPv6(ipv6);
+  }
+  return false;
+}
+
 /**
- * Validate external ?study= URLs strictly: HTTPS only, no private/loopback/metadata hosts.
+ * Validate external ?study= URLs strictly: HTTPS only, no private/loopback/link-local hosts.
  */
 export function validateStudyUrl(rawUrl: string): URL {
   let parsed: URL;
@@ -418,45 +733,113 @@ export function validateStudyUrl(rawUrl: string): URL {
   if (parsed.protocol !== "https:") {
     throw new Error("External study URLs must use https://.");
   }
-  const host = parsed.hostname.toLowerCase();
-  if (
-    host === "localhost" ||
-    host === "127.0.0.1" ||
-    host === "::1" ||
-    host === "0.0.0.0" ||
-    host.endsWith(".local") ||
-    /^10./.test(host) ||
-    /^192.168./.test(host) ||
-    /^169.254./.test(host) ||
-    /^172.(1[6-9]|2d|3[0-1])./.test(host)
-  ) {
+  if (isBlockedStudyHost(parsed.hostname)) {
     throw new Error("Private or loopback study URLs are not permitted.");
   }
   return parsed;
 }
 
-const MAX_REMOTE_BYTES = 5_000_000;
+export class StudySizeError extends Error {
+  constructor() {
+    super("This study exceeds the 5 MB safety limit.");
+    this.name = "StudySizeError";
+  }
+}
 
-export async function fetchStudyFromUrl(rawUrl: string, signal?: AbortSignal): Promise<Study> {
-  const url = validateStudyUrl(rewriteGitHubBlobUrl(rawUrl));
+function abortError(): Error {
+  const error = new Error("The operation was aborted.");
+  error.name = "AbortError";
+  return error;
+}
+
+/** Read a response body, stopping once the byte cap is crossed. */
+export async function readResponseTextCapped(
+  response: Response,
+  signal?: AbortSignal,
+  maxBytes = MAX_STUDY_BYTES,
+): Promise<string> {
+  if (signal?.aborted) throw abortError();
+  const declared = response.headers.get("content-length");
+  if (declared && Number(declared) > maxBytes) throw new StudySizeError();
+  const body = response.body;
+  if (!body) {
+    const buffer = await response.arrayBuffer();
+    if (buffer.byteLength > maxBytes) throw new StudySizeError();
+    return new TextDecoder().decode(buffer);
+  }
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    if (signal?.aborted) {
+      await reader.cancel();
+      throw abortError();
+    }
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel();
+      throw new StudySizeError();
+    }
+    chunks.push(value);
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(merged);
+}
+
+export async function loadRemoteStudy(
+  rawUrl: string,
+  pin: string | null,
+  signal?: AbortSignal,
+): Promise<LoadStudyResult> {
+  let url: URL;
+  try {
+    url = validateStudyUrl(rewriteGitHubBlobUrl(rawUrl));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Invalid study URL.";
+    return {
+      ok: false,
+      banner: message,
+      issues: [{ pointer: "/", message, line: null, column: null, expected: "https" }],
+    };
+  }
   const response = await fetch(url.toString(), {
     headers: { Accept: "application/json" },
     signal,
   });
   if (!response.ok) {
-    throw new Error(`Could not load study (${response.status} ${response.statusText}).`);
+    const message = `Could not load study (${response.status} ${response.statusText}).`;
+    return {
+      ok: false,
+      banner: message,
+      issues: [{ pointer: "/", message, line: null, column: null, expected: null }],
+    };
   }
-  const text = await response.text();
-  if (text.length > MAX_REMOTE_BYTES) {
-    throw new Error("Remote OSF study exceeds the 5 MB safety limit.");
-  }
-  let parsed: unknown;
+  let text: string;
   try {
-    parsed = JSON.parse(text);
-  } catch {
-    throw new Error("Malformed OSF payload: the response is not JSON.");
+    text = await readResponseTextCapped(response, signal);
+  } catch (error) {
+    if (isAbortError(error)) throw error;
+    const message = error instanceof Error ? error.message : "The study could not be read.";
+    return {
+      ok: false,
+      banner: message,
+      issues: [{ pointer: "/", message, line: null, column: null, expected: null }],
+    };
   }
-  return parseStudyPayload(parsed);
+  return loadStudy(text, "remote", { sourceUrl: url.toString(), pin });
+}
+
+export async function fetchStudyFromUrl(rawUrl: string, signal?: AbortSignal): Promise<Study> {
+  const result = await loadRemoteStudy(rawUrl, null, signal);
+  if (!result.ok) throw new Error(result.banner);
+  return result.study;
 }
 
 export function isAbortError(err: unknown): boolean {

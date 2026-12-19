@@ -12,8 +12,8 @@ Interface copy in `src/copy.ts`, and the prose you write in a study summary, use
 
 ## Add the file
 
-1. Start from [`data/examples/minimal-study.json`](data/examples/minimal-study.json). Save the new file as `data/studies/<study-id>.json`. The example file is not loaded by the app.
-2. Follow [`data/schema/study.schema.json`](data/schema/study.schema.json). Ids are lowercase words separated by hyphens.
+1. Start from [`data/examples/minimal.osf.json`](data/examples/minimal.osf.json). Save the new file as `data/studies/<study-id>.osf.json`. The example file is not loaded by the app.
+2. Follow [`data/schema/osf-v1.schema.json`](data/schema/osf-v1.schema.json). Ids are lowercase words separated by hyphens. The file must carry `$schema`.
 3. When a passage lists a word bridge, a rabbinic voice, a parallel, or a place, that item’s `passageIds` must include the passage. The validator rejects a one-way link.
 4. Rabbinic links use `https://www.sefaria.org/...`.
 5. Run the checks:

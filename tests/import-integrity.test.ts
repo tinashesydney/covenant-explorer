@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { evidenceHeadline, integrityLabel } from "../src/lib/evidence";
-import { loadStudies } from "../src/lib/load";
+import { readBundledStudies } from "./bundled-studies";
 import { canonicalContentHash, fetchStudyFromUrl, parseStudyPayload, rewriteGitHubBlobUrl } from "../src/lib/osf";
 import { sha256Hex } from "../src/lib/sha256";
 
@@ -51,8 +51,8 @@ test("sha256 matches the empty-string and abc vectors", () => {
 test("a matching content hash is verified and altered passage text is not", () => {
   const intact = fixture();
   const verified = parseStudyPayload(structuredClone(intact));
-  expect(verified.integrity).toBe("verified");
-  expect(integrityLabel(verified)).toBe("Integrity: hash verified");
+  expect(verified.integrity).toBe("self-consistent");
+  expect(integrityLabel(verified)).toBe("Integrity: self-consistent");
   expect(evidenceHeadline(verified)).toBe("Evidence: checked");
   expect(integrityLabel(verified)).not.toContain("Verified with");
   expect(evidenceHeadline(verified)).not.toContain("Verified with");
@@ -92,12 +92,12 @@ test("rejects malformed content hashes", () => {
 });
 
 test("built-in studies verify, and not_checked evidence is not called verified", () => {
-  const studies = loadStudies();
-  expect(studies.every((study) => study.integrity === "verified")).toBe(true);
+  const studies = readBundledStudies();
+  expect(studies.every((study) => study.integrity === "self-consistent")).toBe(true);
   const abrahamic = studies.find((study) => study.id === "abrahamic-covenant");
   expect(abrahamic?.evidence?.dimensions.quotation_match).toBe("not_checked");
   expect(evidenceHeadline(abrahamic!)).toBe("Evidence: not checked");
-  expect(integrityLabel(abrahamic!)).toBe("Integrity: hash verified");
+  expect(integrityLabel(abrahamic!)).toBe("Integrity: self-consistent");
 });
 
 test("rewrites GitHub blob URLs to raw.githubusercontent.com", () => {
